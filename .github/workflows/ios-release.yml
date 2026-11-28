@@ -1,0 +1,210 @@
+name: iOS Release (unsigned IPA)
+
+on:
+  push:
+    branches: [main, tikflow]
+  pull_request:
+    branches: [main, tikflow]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tikflow-ios-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: 3.50.1
+  APP_DIR: apps/tikflow
+  APP_VERSION: 1.0.0
+  BUILD_NUMBER: ${{ github.run_number }}
+  FLUTTER_SUPPRESS_ANALYTICS: true
+
+jobs:
+  ios:
+    name: Analyze, test, archive and package unsigned IPA
+    runs-on: macos-15
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Tool versions
+        run: |
+          flutter --version
+          xcodebuild -version
+          pod --version
+
+      - name: Install Dart dependencies
+        working-directory: ${{ env.APP_DIR }}
+        run: flutter pub get
+
+      - name: Verify rebrand and iOS configuration
+        run: |
+          set -euo pipefail
+          if grep -R -n "dev\.tfox" \
+            "$APP_DIR/lib" \
+            "$APP_DIR/ios/Runner" \
+            "$APP_DIR/ios/XrayTunnel" \
+            "$APP_DIR/ios/VlessControls"; then
+            echo "::error::Upstream example identifiers remain in TikFlow sources"
+            exit 1
+          fi
+          plutil -lint "$APP_DIR/ios/Runner/Info.plist"
+          plutil -lint "$APP_DIR/ios/XrayTunnel/Info.plist"
+          plutil -lint "$APP_DIR/ios/Runner/Runner.entitlements"
+          plutil -lint "$APP_DIR/ios/XrayTunnel/XrayTunnel.entitlements"
+          grep -q "com.tikflow.app" "$APP_DIR/ios/Runner.xcodeproj/project.pbxproj"
+          grep -q "packet-tunnel-provider" "$APP_DIR/ios/XrayTunnel/XrayTunnel.entitlements"
+
+      - name: Analyze
+        working-directory: ${{ env.APP_DIR }}
+        run: flutter analyze --no-fatal-infos
+
+      - name: Unit tests
+        working-directory: ${{ env.APP_DIR }}
+        run: flutter test --reporter expanded
+
+      - name: Prepare iOS build config and SwiftPM metadata
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          set -euo pipefail
+          flutter build ios --config-only --no-codesign \
+            --build-name="$APP_VERSION" \
+            --build-number="$BUILD_NUMBER"
+          test -f ios/Flutter/Generated.xcconfig
+          test -d ios/Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage
+
+      - name: Install CocoaPods
+        working-directory: ${{ env.APP_DIR }}/ios
+        run: pod install --repo-update
+
+      - name: Resolve Swift packages
+        working-directory: ${{ env.APP_DIR }}/ios
+        run: |
+          set -euo pipefail
+          xcodebuild -resolvePackageDependencies \
+            -workspace Runner.xcworkspace \
+            -scheme Runner \
+            -skipPackageUpdates \
+            -skipPackagePluginValidation \
+            -skipPackageSignatureValidation
+
+      - name: Archive (unsigned, ready for self-signing)
+        working-directory: ${{ env.APP_DIR }}/ios
+        run: |
+          set -euo pipefail
+          rm -rf ../build/Runner.xcarchive
+          xcodebuild \
+            -workspace Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -archivePath ../build/Runner.xcarchive \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM='' \
+            archive
+          ditto -c -k --sequesterRsrc --keepParent \
+            ../build/Runner.xcarchive \
+            ../build/Runner-unsigned-${BUILD_NUMBER}.xcarchive.zip
+
+      - name: Package unsigned IPA
+        working-directory: ${{ env.APP_DIR }}/build
+        run: |
+          set -euo pipefail
+          APP_PATH="Runner.xcarchive/Products/Applications/Runner.app"
+          test -d "$APP_PATH"
+          test -d "$APP_PATH/PlugIns/XrayTunnel.appex"
+          rm -rf Payload
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/Runner.app
+          ditto -c -k --sequesterRsrc --keepParent \
+            Payload "TikFlow-unsigned-${BUILD_NUMBER}.ipa"
+          rm -rf Payload
+          test -s "TikFlow-unsigned-${BUILD_NUMBER}.ipa"
+
+      - name: Package dSYM and checksums
+        working-directory: ${{ env.APP_DIR }}/build
+        run: |
+          set -euo pipefail
+          DSYM_DIR="Runner.xcarchive/dSYMs"
+          if [ -d "$DSYM_DIR" ]; then
+            ditto -c -k --sequesterRsrc --keepParent \
+              "$DSYM_DIR" "TikFlow-dSYM-${BUILD_NUMBER}.zip"
+          else
+            echo "::warning::No dSYM directory in the archive"
+          fi
+          shasum -a 256 \
+            "TikFlow-unsigned-${BUILD_NUMBER}.ipa" \
+            "Runner-unsigned-${BUILD_NUMBER}.xcarchive.zip" \
+            "TikFlow-dSYM-${BUILD_NUMBER}.zip" \
+            > "SHA256SUMS-${BUILD_NUMBER}.txt"
+          cat "SHA256SUMS-${BUILD_NUMBER}.txt"
+
+      - name: Generate release notes
+        working-directory: ${{ env.APP_DIR }}/build
+        run: |
+          set -euo pipefail
+          {
+            echo "## TikFlow iOS v${APP_VERSION}+${BUILD_NUMBER} (unsigned IPA)"
+            echo
+            echo "- Build number: \`${BUILD_NUMBER}\`"
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Triggered by: @${GITHUB_ACTOR}"
+            echo "- Signing: **none**. The IPA is unsigned and must be re-signed locally."
+            echo
+            echo "### Changes"
+            previous="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+            if [ -n "$previous" ]; then
+              git log --oneline "${previous}..HEAD" | head -n 30
+            else
+              git log --oneline -n 10
+            fi
+            echo
+            echo "### Security note"
+            echo "The published backend currently exposes HTTP only. Release builds require"
+            echo "\`--dart-define=TIKFLOW_ALLOW_INSECURE_HTTP=true\` to talk to it; the app"
+            echo "shows a persistent insecure-transport warning. Do not use for production"
+            echo "credentials until HTTPS is available."
+          } > release-notes.md
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tikflow-ios-unsigned-${{ github.run_number }}
+          path: |
+            apps/tikflow/build/*.ipa
+            apps/tikflow/build/*.xcarchive.zip
+            apps/tikflow/build/*.dSYM.zip
+            apps/tikflow/build/SHA256SUMS-*.txt
+            apps/tikflow/build/release-notes.md
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Create GitHub Release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.APP_VERSION }}+${{ github.run_number }}
+          name: TikFlow v${{ env.APP_VERSION }}+${{ github.run_number }} (unsigned)
+          body_path: apps/tikflow/build/release-notes.md
+          fail_on_unmatched_files: false
+          files: |
+            apps/tikflow/build/*.ipa
+            apps/tikflow/build/*.xcarchive.zip
+            apps/tikflow/build/*.dSYM.zip
+            apps/tikflow/build/SHA256SUMS-*.txt
+            apps/tikflow/build/release-notes.md

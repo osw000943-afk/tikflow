@@ -1,0 +1,43 @@
+name: tikflow
+description: "TikFlow - private iOS VPN client (internal accounts only)."
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.12.0 <4.0.0"
+  flutter: ">=3.44.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  flutter_vless:
+    path: ../../
+  crypto: ^3.0.8
+  flutter_secure_storage: ^11.2.0
+  http: ^1.6.0
+  intl: ^0.20.3
+  provider: ^6.1.5+1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  # Keep the main plugin on CocoaPods; its podspec declares iOS 15 and the
+  # tunnel extension consumes the local Swift package directly.
+  config:
+    enable-swift-package-manager: false
+  uses-material-design: true
+
+dependency_overrides:
+  flutter_vless_platform_interface:
+    path: ../../packages/flutter_vless_platform_interface
+  flutter_vless_android:
+    path: ../../packages/flutter_vless_android
+  flutter_vless_macos:
+    path: ../../packages/flutter_vless_macos
+  flutter_vless_windows:
+    path: ../../packages/flutter_vless_windows

@@ -1,0 +1,82 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.buildlog/
+.history
+.svn/
+migrate_working_dir/
+artifacts/
+/doc/security-backlog/
+# Local article drafts, images, examples, reviews and reading previews.
+/doc/editorial/
+/doc/security-validation-*/
+/doc/*security-remediation-*.md
+/doc/ios-device-validation-*.md
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+# Libraries should not include pubspec.lock, per https://dart.dev/guides/libraries/private-files#pubspeclock.
+/pubspec.lock
+pubspec_overrides.yaml
+**/pubspec_overrides.yaml
+**/doc/api/
+.dart_tool/
+.packages
+build/
+**/.build/
+example/**/xcshareddata/swiftpm/Package.resolved
+ios/flutter_vless/XRay.xcframework
+ios/build_xray_ios/
+packages/flutter_vless_macos/macos/flutter_vless_macos/XRay.xcframework
+output/
+
+### macOS ###
+# General
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Icon must end with two \r
+Icon
+
+
+# Thumbnails
+._*
+
+# Files that might appear in the root of a volume
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+
+# Directories potentially created on remote AFP share
+.AppleDB
+.AppleDesktop
+Network Trash Folder
+Temporary Items
+.apdisk
+
+### macOS Patch ###
+# iCloud generated files
+*.icloud
+# Widget Preview related
+.widget_preview/
+doc/video_storyboard_rezero_style.md
+doc/video_assets/*

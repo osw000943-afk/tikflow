@@ -1,0 +1,112 @@
+# build artifacts
+build/
+**/build/
+output/
+**/.build/
+**/__pycache__/
+*.log
+artifacts/
+
+# Internal security work and device validation are not package documentation.
+# Editorial drafts and all companion materials stay local.
+doc/editorial/
+doc/security-backlog/
+doc/security-validation-*/
+doc/*security-remediation-*.md
+doc/ios-device-validation-*.md
+doc/android-security-emulator.md
+# Dated engineering journals and acceptance receipts remain in Git history/docs,
+# but are not part of the consumer package documentation.
+doc/acceptance-*.md
+doc/validation-*.md
+doc/xray-*-compatibility.md
+doc/android-emulator-host-vpn.md
+doc/release/*-validation.md
+doc/release/*-plugin-followups.md
+doc/assets/flutter-vless-hero-1.1.6.png
+doc/api/
+doc/video_assets/
+doc/video_storyboard_rezero_style.md
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+
+# pub / package cache
+.packages
+.pub/
+.pub-cache/
+pubspec.lock
+pubspec_overrides.yaml
+**/pubspec_overrides.yaml
+
+# monorepo-only packages and apps
+apps/
+extensions/
+native_hosts/
+android_runtime/
+packages/flutter_vless_android_emulator/
+
+# example build outputs
+example/build/
+example/macos/Runner/xray/
+example/windows/xray/
+example/android/build/
+example/ios/Pods/
+example/ios/Flutter/Flutter.framework/
+example/ios/Flutter/Flutter.podspec
+
+# iOS example build outputs
+example/ios/Pods/
+example/ios/Podfile.lock
+example/ios/Flutter/AppFrameworkInfo.plist
+example/ios/Flutter/Flutter.podspec
+example/ios/Flutter/Flutter.xcconfig
+example/ios/Flutter/*.xcconfig
+example/ios/Flutter/Generated.xcconfig
+example/ios/Flutter/ephemeral/
+example/ios/Runner.xcworkspace/
+example/ios/Runner.xcodeproj/project.xcworkspace/
+example/ios/Runner.xcodeproj/xcuserdata/
+example/ios/Runner.xcodeproj/xcshareddata/WorkspaceSettings.xcsettings
+example/ios/Runner.xcodeproj/project.pbxproj
+example/ios/Runner/Assets.xcassets/
+example/ios/RunnerTests/
+example/ios/build/
+example/ios/XRay.xcframework/
+
+# Android local artifacts
+/android/.gradle/
+/android/gradle/
+/android/gradle-wrapper.jar
+/android/gradlew
+/android/gradlew.bat
+/android/local.properties
+
+ios/Pods/
+ios/Flutter/ephemeral/
+ios/XRay.xcframework/
+ios/build_xray_ios/
+ios/flutter_vless/XRay.xcframework/
+ios/XRay.xcframework.zip
+
+# big native libs and datasets - adjust paths to your tree
+# android/src/main/jniLibs/**
+# android/src/main/assets/**
+
+# common big file types
+# **/*.so
+**/*.a
+# **/*.dat
+**/*.zip
+
+# screenshots / big media
+screenshots/*
+!screenshots/IMG_4652.PNG
+!screenshots/2026-05-25в01.03.20.png
+!screenshots/Screenshot_1762288388.png
+!screenshots/Screenshot_1762286345.png
+assets/images/big-*
+chrome_stdout.log
+tool/native_host/
