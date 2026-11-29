@@ -27,7 +27,7 @@ void main() {
   });
 
   test('permission failures are tagged with the permission stage', () {
-    final failure = VpnFailure.fromPlatformException(const PlatformException(
+    final failure = VpnFailure.fromPlatformException(PlatformException(
       code: 'VPN_PERMISSION_ERROR',
       message: 'Unable to save VPN preferences',
     ));
@@ -37,7 +37,7 @@ void main() {
   });
 
   test('preparation codes map to their real stage', () {
-    final failure = VpnFailure.fromPlatformException(const PlatformException(
+    final failure = VpnFailure.fromPlatformException(PlatformException(
       code: 'INCOMPATIBLE_LOCAL_PROXY',
       message: 'Unable to prepare the local adapter',
       details: {'stage': 'prepare'},

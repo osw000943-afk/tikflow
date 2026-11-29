@@ -111,6 +111,7 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
         return;
       }
       if (!(await _confirmHttpRisk())) return;
+      if (!mounted) return;
     }
 
     final settings = context.read<ServerSettingsController>();
