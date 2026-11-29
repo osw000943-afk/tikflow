@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../auth/session_manager.dart';
-import '../../core/app_config.dart';
 import '../../core/formatters.dart';
 import '../../core/theme.dart';
 import '../../models/metrics_models.dart';
@@ -12,7 +11,6 @@ import '../../services/speed_monitor.dart';
 import '../../services/tunnel_metrics_service.dart';
 import '../../vpn/vless_engine.dart';
 import '../../vpn/vpn_manager.dart';
-import '../widgets/insecure_banner.dart';
 import '../widgets/metric_card.dart';
 import '../widgets/status_badge.dart';
 import '../widgets/tikflow_logo.dart';
@@ -171,7 +169,6 @@ class _HomeScreenState extends State<HomeScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
           children: [
-            InsecureBanner(visible: AppConfig.isTransportInsecure),
             _AccountHeader(
               displayName: user?.displayName ?? 'TikFlow',
               username: user?.username ?? '',

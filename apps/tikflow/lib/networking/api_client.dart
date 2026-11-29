@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
@@ -42,10 +43,32 @@ class ApiClient {
   }
 
   void _assertTransportAllowed() {
-    final base = Uri.parse(_baseUrl);
-    if (base.scheme == 'https') return;
-    if (AppConfig.allowInsecureHttp) return;
-    throw const ApiException(code: 'insecure_transport');
+    if (Uri.parse(_baseUrl).scheme != 'https') {
+      throw const ApiException(code: 'insecure_transport');
+    }
+  }
+
+  ApiException _classifyNetworkFailure(Object error) {
+    final text = error.toString().toLowerCase();
+    if (error is HandshakeException ||
+        text.contains('handshake') ||
+        text.contains('certificate') ||
+        text.contains('ssl') ||
+        text.contains('tls')) {
+      return const ApiException(code: 'tls_failure');
+    }
+    if (text.contains('failed host lookup') ||
+        text.contains('name or service not known') ||
+        text.contains('no such host')) {
+      return const ApiException(code: 'dns_failure');
+    }
+    if (error is SocketException ||
+        text.contains('connection refused') ||
+        text.contains('network is unreachable') ||
+        text.contains('connection reset')) {
+      return const ApiException(code: 'connection_failed');
+    }
+    return const ApiException(code: 'network_error');
   }
 
   Future<Map<String, dynamic>> _request(
@@ -78,10 +101,14 @@ class ApiClient {
           .timeout(AppConfig.requestTimeout);
     } on TimeoutException {
       throw const ApiException(code: 'timeout');
-    } on http.ClientException {
-      throw const ApiException(code: 'network_error');
-    } catch (_) {
-      throw const ApiException(code: 'network_error');
+    } on HandshakeException {
+      throw const ApiException(code: 'tls_failure');
+    } on SocketException catch (error) {
+      throw _classifyNetworkFailure(error);
+    } on http.ClientException catch (error) {
+      throw _classifyNetworkFailure(error);
+    } catch (error) {
+      throw _classifyNetworkFailure(error);
     }
 
     if (response.statusCode == 401 && auth && allowRefresh) {
@@ -106,19 +133,25 @@ class ApiClient {
 
   Map<String, dynamic> _decode(http.Response response) {
     Map<String, dynamic>? json;
+    var malformedJson = false;
     if (response.bodyBytes.isNotEmpty) {
       try {
         final decoded = jsonDecode(utf8.decode(response.bodyBytes));
-        if (decoded is Map) json = decoded.cast<String, dynamic>();
+        if (decoded is Map) {
+          json = decoded.cast<String, dynamic>();
+        } else {
+          malformedJson = true;
+        }
       } catch (_) {
-        json = null;
+        malformedJson = true;
       }
     }
 
+    int? statusCode;
     if (response.statusCode >= 200 && response.statusCode < 300) {
       if (json == null) {
         throw ApiException(
-          code: 'invalid_response',
+          code: malformedJson ? 'invalid_json' : 'invalid_response',
           statusCode: response.statusCode,
         );
       }
@@ -131,10 +164,27 @@ class ApiClient {
       return json;
     }
 
+    statusCode = response.statusCode;
+    final code = json?['error']?.toString() ?? _statusCode(statusCode);
     throw ApiException(
-      code: json?['error']?.toString() ?? 'http_${response.statusCode}',
-      statusCode: response.statusCode,
+      code: code,
+      statusCode: statusCode,
+      detail: malformedJson ? 'invalid_json' : null,
     );
+  }
+
+  String _statusCode(int status) {
+    switch (status) {
+      case 401:
+        return 'http_401';
+      case 403:
+        return 'http_403';
+      case 404:
+        return 'http_404';
+      default:
+        if (status >= 500) return 'server_error';
+        return 'http_$status';
+    }
   }
 
   Future<Map<String, dynamic>> _postJson(

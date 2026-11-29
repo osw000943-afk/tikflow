@@ -38,16 +38,17 @@ example. Do not replace it with a sing-box profile.
 
 ## 3. TLS / ATS policy
 
-The published API base is `http://vn-hn.cldcode.host:23952` (HTTP only).
+The only supported API base is `https://vn-hn.cldcode.host:23952`.
 
-- `Info.plist` contains a **domain-scoped** ATS exception for
-  `vn-hn.cldcode.host`; ATS is not globally disabled.
-- Release builds refuse HTTP unless explicitly built with
-  `--dart-define=TIKFLOW_ALLOW_INSECURE_HTTP=true`.
-- The UI displays a persistent warning when HTTP is in use.
-- Before a public/production release, put a TLS reverse proxy in front of the
-  control API and rebuild with `TIKFLOW_API_BASE_URL=https://...` without the
-  insecure opt-in. Do not disable certificate validation.
+- `Info.plist` contains **no** ATS exceptions; default ATS TLS requirements
+  apply to the whole app.
+- `TIKFLOW_API_BASE_URL` overrides are accepted only when the scheme is `https`.
+  HTTP is rejected before any request is sent and there is no HTTP fallback.
+- There is no insecure build flag. Certificate validation uses the iOS system
+  trust store and is never disabled or replaced with a trust-all policy.
+- The server must present a certificate valid for `vn-hn.cldcode.host` issued
+  by a publicly trusted CA. A self-signed or localhost-only certificate fails
+  with a TLS error; do not bypass validation to work around it.
 
 ## 4. CI produces an unsigned IPA
 

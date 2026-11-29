@@ -15,8 +15,8 @@ Tính năng được phân loại theo mức độ kiểm chứng thực tế. K
 | Tích hợp backend | `ApiClient` gọi đầy đủ các endpoint đã ghi nhận: `/api/tikfl/login`, `/api/auth/refresh|me|logout`, `/api/vpn/config|status|metrics`, `/api/friend/live|me`, `/api/net/ping|download|upload`, `/api/friend/devices/register`. Hợp đồng chưa xác thực đã được kiểm tra trực tiếp (`/health`, `/api`, các phản hồi 401). Luồng đã xác thực **chưa kiểm tra** vì không có tài khoản nội bộ. |
 | VLESS URI → cấu hình Xray | Chuyển đổi được unit test (`vpn_configuration_service_test.dart`); UUID chỉ lấy từ backend, không sinh tại client. |
 | Thống kê kết nối | `TunnelMetricsService` lấy số liệu thật từ backend (`live`, `metrics`, `status`, `ping`) và độ trễ đường hầm; giá trị lỗi được giữ nguyên, **không bịa**. Chưa có ảnh chụp phiên có tài khoản thật để đối chiếu. |
-| TLS cho API điều khiển | **Chưa triển khai.** Backend hiện chỉ phục vụ HTTP. `Info.plist` chỉ có ngoại lệ ATS giới hạn cho `vn-hn.cldcode.host`; bản release từ chối HTTP trừ khi build với `--dart-define=TIKFLOW_ALLOW_INSECURE_HTTP=true`, và giao diện hiển thị cảnh báo thường trực. Không có certificate pinning. |
-| WebSocket / WSS | **Chưa triển khai trong TikFlow.** Ứng dụng chỉ dùng REST qua `http`. Endpoint `/health` của backend báo `web_enabled: true`, nhưng điều đó không có nghĩa là client đã dùng WSS. |
+| TLS cho API điều khiển | Client chỉ dùng `https://vn-hn.cldcode.host:23952`; không có HTTP mặc định, không fallback, không cờ build không an toàn, không ngoại lệ ATS trong `Info.plist`. Xác thực chứng chỉ do iOS thực hiện, không tắt validation. **Lưu ý:** chứng chỉ hiện do server cung cấp là tự ký (`CN=localhost`, SAN chỉ localhost/127.0.0.1) nên handshake thất bại; xem chi tiết tại [`docs/TEST_REPORT.md`](docs/TEST_REPORT.md). |
+| WebSocket / WSS | Backend `/api` quảng cáo `ws_path: /vpn` và `public_endpoint: wss://vn-hn.cldcode.host:23952`, nhưng thử upgrade TLS tại `/vpn` không trả `101`. TikFlow **chưa bật WSS**; ứng dụng dùng REST qua HTTPS. |
 | Quản lý phiên | Token lưu trong iOS Keychain; refresh một lần khi gặp 401; không lưu mật khẩu; từ chối vai trò không phải `friend`. Đã có unit test. |
 | App Intents / Controls | `VlessControls.appex` có trong IPA, nhưng extension này yêu cầu iOS 18.0 trong khi ứng dụng khai báo tối thiểu iOS 15.0. |
 
@@ -44,7 +44,7 @@ Những nội dung **không** được quảng cáo là đã hoàn thiện: kế
 - **Không cài được / lỗi "Unverified App"**: IPA chưa ký hoặc profile không khớp bundle id/entitlements. Ký lại với đúng 3 bundle id ở trên.
 - **Không thấy quyền VPN**: kiểm tra lại provisioning profile có entitlement `packet-tunnel-provider`, xóa và cài lại ứng dụng để hệ thống hỏi lại quyền.
 - **401 / "account_unavailable" / "account_unavailable"**: tài khoản phải có vai trò `friend` và chưa bị khóa/revoke; token hết hạn được refresh một lần tự động.
-- **Cảnh báo "API chưa dùng HTTPS"**: đúng với trạng thái backend hiện tại. Không dùng tài khoản thật cho mục đích production cho đến khi có reverse proxy TLS.
+- **Lỗi "Không thiết lập được kết nối TLS"**: chứng chỉ hiện do server cung cấp không hợp lệ cho `vn-hn.cldcode.host`. Ứng dụng không bỏ qua xác thực; cần server cài chứng chỉ hợp lệ trước khi dùng tài khoản thật. Các lỗi DNS/TCP/401/403/404/500/timeout/JSON sai được hiển thị riêng; dùng nút **Thử lại** để kiểm tra lại.
 - **Không có số liệu**: metrics chỉ có khi có phiên `friend` hợp lệ và tunnel đang chạy; ứng dụng giữ giá trị cũ thay vì hiển thị số giả.
 - **Extension VPN Controls không xuất hiện**: thiết bị cần iOS 18.0 trở lên.
 
@@ -91,7 +91,7 @@ xcodebuild -resolvePackageDependencies \
 
 Đóng gói IPA như workflow (`CODE_SIGNING_ALLOWED=NO`, copy `Runner.app` vào `Payload/`, nén thành `.ipa`). Chi tiết signing và tự ký lại: [`docs/BUILD_AND_SIGNING.md`](docs/BUILD_AND_SIGNING.md).
 
-Cấu hình quan trọng: bundle id `com.tikflow.app` / `com.tikflow.app.XrayTunnel` / `com.tikflow.app.VlessControls`, App Group `group.com.tikflow.app`, entitlements trong `apps/tikflow/ios/**/*.entitlements`. Backend mặc định `http://vn-hn.cldcode.host:23952`, có thể đổi lúc build bằng `--dart-define=TIKFLOW_API_BASE_URL=https://...`. Không đưa chứng chỉ, private key hay khóa API vào repository.
+Cấu hình quan trọng: bundle id `com.tikflow.app` / `com.tikflow.app.XrayTunnel` / `com.tikflow.app.VlessControls`, App Group `group.com.tikflow.app`, entitlements trong `apps/tikflow/ios/**/*.entitlements`. Backend mặc định và bắt buộc là `https://vn-hn.cldcode.host:23952`; `--dart-define=TIKFLOW_API_BASE_URL=...` chỉ được chấp nhận khi dùng `https`. Không đưa chứng chỉ, private key hay khóa API vào repository.
 
 ### GitHub Actions
 
@@ -111,11 +111,11 @@ Kết quả kiểm chứng: run `46227990192` (`2026-11-29`) hoàn thành `succe
 - Không có API key, private key, chứng chỉ, provisioning profile hay credential nào được lưu trong repository. Token được lưu trong iOS Keychain qua `flutter_secure_storage`, không dùng `UserDefaults`; mật khẩu, UUID, access/refresh token không bị ghi log.
 - Refresh token dùng một lần theo cơ chế xoay vòng của backend; vai trò không phải `friend` bị từ chối trước khi chạy VPN; readiness và đăng ký thiết bị được kiểm tra trước khi mở tunnel.
 - Giới hạn còn tồn tại:
-  - Kênh điều khiển đang dùng **HTTP**: credentials/token/UUID đi qua kết nối không mã hóa. Cần reverse proxy TLS trước khi dùng production. Không có certificate pinning.
+  - Chứng chỉ TLS hiện tại của backend **không hợp lệ** cho `vn-hn.cldcode.host` (tự ký, SAN localhost). Đăng nhập thật sẽ báo lỗi TLS cho tới khi server cài chứng chỉ hợp lệ; client không bỏ qua xác thực để che lỗi này. Không có certificate pinning. Lỗi DNS/TCP/TLS/401/403/404/500/timeout/JSON sai được hiển thị riêng, có nút thử lại kết nối.
   - IPA phát hành **chưa ký**: tự ký bằng chứng chỉ của bạn; không coi bản này là bản cài đặt production.
   - **Chưa kiểm tra trên iPhone thật**: full tunnel, Wi-Fi/cellular, IPv4/IPv6, DNS, reconnect, traffic counter chưa được xác minh bằng thiết bị có tài khoản thật.
   - Backend chỉ xác minh được hợp đồng chưa xác thực; luồng đăng nhập/metrics thật bị chặn do không có tài khoản nội bộ.
-  - Không nên dùng tài khoản thật với bản HTTP này; báo cáo lỗi bảo mật qua issue riêng thay vì công khai token.
+  - Không dùng tài khoản thật cho tới khi server có chứng chỉ TLS hợp lệ; báo cáo lỗi bảo mật qua issue riêng thay vì công khai token.
 
 ## Attribution & License
 

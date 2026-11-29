@@ -105,4 +105,66 @@ void main() {
           .having((e) => e.code, 'code', 'network_error')),
     );
   });
+
+  test('refuses a non-HTTPS base URL without falling back', () async {
+    final client = ApiClient(
+      httpClient: MockClient((_) async => _json({'ok': true}, 200)),
+      baseUrl: 'http://vn-hn.cldcode.host:23952',
+    );
+    await expectLater(
+      client.health(),
+      throwsA(isA<ApiException>()
+          .having((e) => e.code, 'code', 'insecure_transport')),
+    );
+  });
+
+  test('distinguishes DNS, TCP and TLS failures', () async {
+    Future<ApiException> failureFor(String message) async {
+      final client = ApiClient(
+        httpClient: MockClient((_) async {
+          throw http.ClientException(message);
+        }),
+      );
+      try {
+        await client.health();
+      } on ApiException catch (error) {
+        return error;
+      }
+      throw StateError('expected ApiException');
+    }
+
+    final dns = await failureFor('Failed host lookup: vn-hn.cldcode.host');
+    expect(dns.code, 'dns_failure');
+    expect(dns.userMessage, contains('DNS'));
+
+    final tcp = await failureFor('Connection refused');
+    expect(tcp.code, 'connection_failed');
+    expect(tcp.userMessage, contains('TCP'));
+
+    final tls = await failureFor('SSL handshake failed: bad certificate');
+    expect(tls.code, 'tls_failure');
+    expect(tls.userMessage, contains('TLS'));
+  });
+
+  test('maps HTTP status codes and invalid JSON separately', () async {
+    Future<ApiException> failure(http.Response response) async {
+      final client = ApiClient(httpClient: MockClient((_) async => response));
+      try {
+        await client.health();
+      } on ApiException catch (error) {
+        return error;
+      }
+      throw StateError('expected ApiException');
+    }
+
+    expect((await failure(_json({'ok': false}, 403))).code, 'http_403');
+    expect((await failure(_json({'ok': false}, 404))).code, 'http_404');
+    final server = await failure(_json({'ok': false}, 500));
+    expect(server.code, 'server_error');
+    expect(server.userMessage, contains('500'));
+    expect(
+      (await failure(http.Response('not json', 200))).code,
+      'invalid_json',
+    );
+  });
 }

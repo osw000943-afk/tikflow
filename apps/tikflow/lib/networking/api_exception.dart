@@ -15,6 +15,9 @@ class ApiException implements Exception {
   bool get isRateLimited => statusCode == 429 || code == 'too_many_attempts';
   bool get isNetworkError => code == 'network_error';
   bool get isTimeout => code == 'timeout';
+  bool get isDnsFailure => code == 'dns_failure';
+  bool get isConnectionFailure => code == 'connection_failed';
+  bool get isTlsFailure => code == 'tls_failure';
   bool get isInsecureTransport => code == 'insecure_transport';
 
   String get userMessage {
@@ -29,20 +32,35 @@ class ApiException implements Exception {
         return 'Máy chủ đang giới hạn yêu cầu. Vui lòng thử lại sau.';
       case 'invalid_refresh':
       case 'unauthorized':
-        return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
+      case 'http_401':
+        return 'Phiên đăng nhập đã hết hạn hoặc thông tin xác thực không đúng.';
+      case 'forbidden':
+      case 'http_403':
+        return 'Tài khoản không được cấp quyền sử dụng VPN (403).';
+      case 'not_found':
+      case 'http_404':
+        return 'Không tìm thấy endpoint hoặc dữ liệu trên máy chủ (404).';
+      case 'server_error':
+        return 'Máy chủ gặp lỗi bên trong (${statusCode ?? 500}). Vui lòng thử lại.';
       case 'account_unavailable':
         return 'Tài khoản đã bị vô hiệu hoá hoặc thu hồi.';
-      case 'forbidden':
-        return 'Tài khoản không được cấp quyền sử dụng VPN.';
-      case 'not_found':
-        return 'Không tìm thấy dữ liệu trên máy chủ.';
       case 'network_error':
-        return 'Không kết nối được máy chủ. Kiểm tra mạng và thử lại.';
+        return 'Lỗi mạng: không kết nối được đến máy chủ.';
+      case 'dns_failure':
+        return 'Không phân giải được tên miền máy chủ (DNS).';
+      case 'connection_failed':
+        return 'Không thiết lập được kết nối TCP tới máy chủ.';
+      case 'tls_failure':
+        return 'Không thiết lập được kết nối TLS. Chứng chỉ hoặc tên miền '
+            'không hợp lệ; không bỏ qua xác thực chứng chỉ.';
       case 'timeout':
-        return 'Máy chủ phản hồi quá lâu. Vui lòng thử lại.';
+        return 'Máy chủ phản hồi quá lâu (timeout). Vui lòng thử lại.';
       case 'insecure_transport':
-        return 'API chưa dùng HTTPS. Bản release cần bật TLS hoặc '
-            'cờ TIKFLOW_ALLOW_INSECURE_HTTP có chủ đích.';
+        return 'API chỉ cho phép HTTPS. Ứng dụng không tự động dùng lại HTTP.';
+      case 'invalid_json':
+        return 'Máy chủ phản hồi dữ liệu không phải JSON hợp lệ.';
+      case 'invalid_response':
+        return 'Phản hồi từ máy chủ thiếu dữ liệu bắt buộc.';
       case 'invalid_device_id':
         return 'Mã thiết bị không hợp lệ.';
       case 'invalid_config':
@@ -50,7 +68,9 @@ class ApiException implements Exception {
       case 'not_ready':
         return 'Tài khoản hoặc máy chủ chưa sẵn sàng cho VPN.';
       default:
-        return 'Máy chủ trả lỗi (${statusCode ?? 'n/a'}: $code).';
+        final status = statusCode == null ? '' : 'HTTP $statusCode: ';
+        final jsonHint = detail == 'invalid_json' ? ' (phản hồi không phải JSON)' : '';
+        return '${status}Máy chủ trả lỗi: $code$jsonHint.';
     }
   }
 

@@ -1,14 +1,8 @@
-import 'package:flutter/foundation.dart';
-
 /// Compile-time and runtime configuration for TikFlow.
 ///
-/// The backend currently exposes a plain-HTTP control API. Credentials and
-/// tokens must never be sent over HTTP silently, so the client refuses insecure
-/// transports in release builds unless the build explicitly opts in with:
-///
-///   --dart-define=TIKFLOW_ALLOW_INSECURE_HTTP=true
-///
-/// The UI also surfaces a persistent warning whenever HTTP is in use.
+/// The control API is HTTPS-only. HTTP is never used as a default and there is
+/// no runtime or release fallback to plain HTTP. A non-HTTPS override is
+/// rejected before any request leaves the device.
 class AppConfig {
   AppConfig._();
 
@@ -19,10 +13,11 @@ class AppConfig {
   static const String baseBundleIdentifier = 'com.tikflow.app';
   static const String appGroupIdentifier = 'group.com.tikflow.app';
 
-  /// Published backend endpoint. Host/port must not be changed by the client.
+  /// Published HTTPS backend endpoint. Host/port must not be changed by the
+  /// client; an override is only accepted when it keeps TLS enabled.
   static const String apiBaseUrl = String.fromEnvironment(
     'TIKFLOW_API_BASE_URL',
-    defaultValue: 'http://vn-hn.cldcode.host:23952',
+    defaultValue: 'https://vn-hn.cldcode.host:23952',
   );
 
   /// Client version reported to device registration (kept short, <= 24 chars).
@@ -31,22 +26,19 @@ class AppConfig {
     defaultValue: '1.0.0',
   );
 
-  static const bool _insecureOverride = bool.fromEnvironment(
-    'TIKFLOW_ALLOW_INSECURE_HTTP',
-  );
+  static Uri get apiBase {
+    final uri = Uri.parse(apiBaseUrl);
+    if (uri.scheme != 'https') {
+      throw const FormatException(
+        'TIKFLOW_API_BASE_URL must use https; HTTP is not permitted.',
+      );
+    }
+    return uri;
+  }
 
-  /// Whether a non-HTTPS API base is permitted at all.
-  ///
-  /// Debug builds allow it for local development; release builds require an
-  /// explicit opt-in so an insecure production build cannot happen silently.
-  static bool get allowInsecureHttp => _insecureOverride || !kReleaseMode;
+  static bool get isHttps => Uri.parse(apiBaseUrl).scheme == 'https';
 
-  static Uri get apiBase => Uri.parse(apiBaseUrl);
-
-  static bool get isHttps => apiBase.scheme == 'https';
-
-  /// True when the app is talking to the API without TLS.
-  static bool get isTransportInsecure => !isHttps;
+  static bool get isTransportSecure => isHttps;
 
   static const Duration requestTimeout = Duration(seconds: 20);
   static const Duration connectTimeout = Duration(seconds: 15);

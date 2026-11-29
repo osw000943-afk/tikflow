@@ -2,7 +2,7 @@
 
 TikFlow is an iOS-only VPN client for **internal accounts only**. It is derived
 from the `flutter_vless` Xray/V2Ray Flutter plugin and talks to the existing
-TikTunnel control backend at `http://vn-hn.cldcode.host:23952`.
+TikTunnel control backend at `https://vn-hn.cldcode.host:23952` (HTTPS only).
 
 The upstream engine, network extension, Xray runtime and all copyright / MIT
 license notices are preserved. This app is not affiliated with, maintained by,
@@ -64,18 +64,20 @@ flutter test
 flutter run -d <device-id>
 ```
 
-Debug builds allow the backend's plain HTTP endpoint. To run a release build
-against the current backend you must explicitly opt in:
+Debug and release builds use the same HTTPS base URL. There is no insecure
+build flag and no HTTP fallback:
 
 ```bash
 flutter build ios --release \
-  --dart-define=TIKFLOW_ALLOW_INSECURE_HTTP=true \
   --dart-define=TIKFLOW_CLIENT_VERSION=1.0.0 \
   --build-name=1.0.0 --build-number=42
 ```
 
-The app shows a persistent warning whenever HTTP is used. Do not ship a release
-build with real credentials over HTTP; see `docs/BUILD_AND_SIGNING.md`.
+A `TIKFLOW_API_BASE_URL` override is accepted only with an `https` scheme.
+TLS is validated by iOS; certificate validation is never disabled. The server
+must serve a publicly trusted certificate for `vn-hn.cldcode.host`.
+See `docs/BUILD_AND_SIGNING.md` and `docs/TEST_REPORT.md` for the current
+certificate status.
 
 ## CI / Release
 

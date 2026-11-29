@@ -2,10 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../auth/session_manager.dart';
-import '../../core/app_config.dart';
 import '../../core/theme.dart';
 import '../../services/server_status_service.dart';
-import '../widgets/insecure_banner.dart';
 import '../widgets/tikflow_logo.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -101,7 +99,6 @@ class _LoginScreenState extends State<LoginScreen> {
                         onRefresh: server.check,
                       ),
                       const SizedBox(height: 16),
-                      InsecureBanner(visible: AppConfig.isTransportInsecure),
                       TextFormField(
                         controller: _username,
                         autofillHints: const [AutofillHints.username],
@@ -208,9 +205,9 @@ class _ServerStatusRow extends StatelessWidget {
         ? TikFlowColors.primary
         : (error == null ? TikFlowColors.textSecondary : TikFlowColors.danger);
     final label = checking
-        ? 'Đang kiểm tra máy chủ…'
+        ? 'Đang kiểm tra máy chủ qua HTTPS…'
         : online
-            ? 'Máy chủ hoạt động · ${health?.latencyMs ?? '—'} ms'
+            ? 'HTTPS hợp lệ · ${health?.latencyMs ?? '—'} ms'
             : (error ?? 'Chưa kiểm tra máy chủ');
 
     return Container(
@@ -241,6 +238,11 @@ class _ServerStatusRow extends StatelessWidget {
               style: TextStyle(color: color, fontSize: 12.5),
             ),
           ),
+          if (!checking && error != null)
+            TextButton(
+              onPressed: onRefresh,
+              child: const Text('Thử lại'),
+            ),
           IconButton(
             onPressed: checking ? null : onRefresh,
             icon: const Icon(Icons.refresh_rounded, size: 18),

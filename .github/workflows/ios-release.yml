@@ -205,11 +205,11 @@ jobs:
             fi
             echo
             echo "### Security note"
-            echo "The published backend currently exposes HTTP only. Release builds require"
-            echo "\`--dart-define=TIKFLOW_ALLOW_INSECURE_HTTP=true\` to talk to it; the app"
-            echo "shows a persistent insecure-transport warning. Do not use for production"
-            echo "credentials until HTTPS is available. dSYM and xcarchive are retained only"
-            echo "as private Actions artifacts for debugging, never as public release assets."
+            echo "The control API is HTTPS-only (\`https://vn-hn.cldcode.host:23952\`)."
+            echo "No HTTP default, no fallback and no insecure build flag are supported."
+            echo "TLS is validated by the iOS system trust store; certificate validation"
+            echo "is never bypassed. dSYM and xcarchive are retained only as private"
+            echo "Actions artifacts for debugging, never as public release assets."
           } > release-notes.md
 
       - name: Upload debug artifacts

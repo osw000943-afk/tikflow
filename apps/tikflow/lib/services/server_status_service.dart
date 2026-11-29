@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../networking/api_client.dart';
+import '../networking/api_exception.dart';
 
 class BackendHealth {
   const BackendHealth({
@@ -57,13 +58,20 @@ class ServerStatusService extends ChangeNotifier {
       final stopwatch = Stopwatch()..start();
       final json = await api.health();
       stopwatch.stop();
-      _health = BackendHealth.fromJson(
+      final health = BackendHealth.fromJson(
         json,
         latencyMs: stopwatch.elapsedMilliseconds,
       );
+      if (!health.ok) {
+        throw const ApiException(code: 'server_error');
+      }
+      _health = health;
+    } on ApiException catch (error) {
+      _health = null;
+      _error = error.userMessage;
     } catch (_) {
       _health = null;
-      _error = 'Không kết nối được máy chủ.';
+      _error = 'Không kiểm tra được trạng thái máy chủ.';
     } finally {
       _checking = false;
       notifyListeners();

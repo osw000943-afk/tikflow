@@ -6,6 +6,28 @@ in this workspace. All results below are actual observed outputs. No mock was
 used to claim a real VPN or backend session; mocks were used only in unit tests
 for isolated logic.
 
+## 0. HTTPS migration audit — 2026-11-29 (observed)
+
+Actual probe results against `vn-hn.cldcode.host:23952`:
+
+- DNS resolves to `117.5.211.146`; TCP connect and TLS 1.3 handshake succeed.
+- The server certificate is **not valid**: `subject=CN=localhost`,
+  `issuer=CN=TikTunnel Test CA`, SAN only `localhost`, `127.0.0.1`, `::1`.
+  OpenSSL verifies `num=20 unable to get local issuer certificate` and
+  `num=21 unable to verify the first certificate`; hostname verification for
+  `vn-hn.cldcode.host` also fails. `curl` without `-k` fails with exit 60.
+- With verification bypassed **for diagnosis only**, the HTTPS API works:
+  `/health` -> 200 with `api_version:2`, `tls:true`, `ws_enabled:true`;
+  `/api` -> 200 with `ws_path:/vpn`, `public_endpoint:wss://vn-hn.cldcode.host:23952`;
+  bad login -> 401 `invalid_credentials`; `/api/vpn/config` -> 401 unauthorized.
+  Plain HTTP now returns an empty reply.
+- WebSocket upgrade probes over TLS at `/vpn`, `/friend`, `/ws` and `/api/ws`
+  returned an empty reply without a valid session; no `101 Switching Protocols`
+  was observed. WSS is therefore **not enabled** in the app.
+- Consequence: the app reports a real TLS failure until the server installs a
+  publicly trusted certificate covering `vn-hn.cldcode.host`. Certificate
+  validation is not bypassed in the client, and there is no HTTP fallback.
+
 ## A. Static / Dart verification — PASS
 
 ```
