@@ -48,6 +48,7 @@ class FakeWebSocketTransport implements WebSocketTransport {
   void dropConnection() {
     if (_closedIncoming) return;
     _closedIncoming = true;
+    open = false;
     _incoming.close();
   }
 }

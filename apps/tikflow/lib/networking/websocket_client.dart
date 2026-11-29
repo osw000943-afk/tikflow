@@ -142,11 +142,13 @@ class WebSocketClient {
     _query = query;
     _connecting = true;
     try {
-      await _transport.connect(
-        _config.webSocketUri(path, query),
-        _headers(),
-        _connectTimeout,
-      );
+      await _transport
+          .connect(
+            _config.webSocketUri(path, query),
+            _headers(),
+            _connectTimeout,
+          )
+          .timeout(_connectTimeout);
       _transport.setHeartbeat(_heartbeatInterval);
       _attempt = 0;
       _subscription = _transport.incoming.listen(
