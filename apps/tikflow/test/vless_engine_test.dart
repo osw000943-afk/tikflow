@@ -59,6 +59,8 @@ class FakeVlessPlatform extends VlessPlatform {
   }
 }
 
+const validConfig = '{"outbounds":[{"protocol":"vless","tag":"proxy"}]}';
+
 void main() {
   final original = VlessPlatform.instance;
   late FakeVlessPlatform fake;
@@ -79,7 +81,7 @@ void main() {
   });
 
   Future<void> connect() => engine.connect(
-        xrayConfig: '{}',
+        xrayConfig: validConfig,
         remark: 'TikFlow',
       );
 
