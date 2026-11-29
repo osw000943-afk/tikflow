@@ -99,7 +99,7 @@ class VlessEngine extends ChangeNotifier {
     } catch (error) {
       final failure = vpnFailure(error);
       _recordFailure(failure);
-      rethrow;
+      throw failure;
     }
   }
 
@@ -162,7 +162,7 @@ class VlessEngine extends ChangeNotifier {
     } catch (error) {
       final failure = vpnFailure(error);
       _recordFailure(failure);
-      rethrow;
+      throw failure;
     }
   }
 
