@@ -113,9 +113,9 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
       if (!(await _confirmHttpRisk())) return;
     }
 
+    final settings = context.read<ServerSettingsController>();
     setState(() => _saving = true);
     try {
-      final settings = context.read<ServerSettingsController>();
       final requiresReauth = await settings.apply(next);
       if (!mounted) return;
 

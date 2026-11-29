@@ -155,28 +155,28 @@ void main() {
     await client.close();
   });
 
-  test('reconnects after the socket drops and stops after explicit close', () {
-    fakeAsync((async) {
-      final transport = FakeWebSocketTransport();
-      final client = WebSocketClient(transport: transport, config: https);
+  test('reconnects after the socket drops and stops after explicit close',
+      () async {
+    final transport = FakeWebSocketTransport();
+    final client = WebSocketClient(
+      transport: transport,
+      config: https,
+      reconnectBaseDelay: const Duration(milliseconds: 20),
+    );
 
-      client.connect();
-      async.flushMicrotasks();
-      expect(transport.uris.length, 1);
+    await client.connect();
+    expect(transport.uris.length, 1);
 
-      transport.dropConnection();
-      async.flushMicrotasks();
-      expect(client.reconnectAttempt, 1);
+    transport.dropConnection();
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    expect(client.reconnectAttempt, 1);
 
-      async.elapse(const Duration(seconds: 1));
-      async.flushMicrotasks();
-      expect(transport.uris.length, 2);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(transport.uris.length, 2);
 
-      client.close();
-      async.flushMicrotasks();
-      transport.dropConnection();
-      async.flushMicrotasks();
-      expect(transport.uris.length, 2);
-    });
+    await client.close();
+    transport.dropConnection();
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(transport.uris.length, 2);
   });
 }

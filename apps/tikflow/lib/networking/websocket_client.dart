@@ -29,7 +29,8 @@ class IoWebSocketTransport implements WebSocketTransport {
   @override
   Future<void> connect(
       Uri uri, Map<String, String> headers, Duration timeout) async {
-    final socket = await WebSocket.connect(uri, headers: headers).timeout(timeout);
+    final socket =
+        await WebSocket.connect(uri.toString(), headers: headers).timeout(timeout);
     _socket = socket;
     final heartbeat = _heartbeat;
     if (heartbeat != null) socket.pingInterval = heartbeat;
@@ -77,14 +78,17 @@ class WebSocketClient {
     ServerConfig? config,
     Duration? heartbeatInterval,
     Duration? connectTimeout,
+    Duration? reconnectBaseDelay,
   })  : _transport = transport ?? IoWebSocketTransport(),
         _config = config ?? ServerConfig.defaults,
         _heartbeatInterval = heartbeatInterval ?? const Duration(seconds: 25),
-        _connectTimeout = connectTimeout ?? AppConfig.connectTimeout;
+        _connectTimeout = connectTimeout ?? AppConfig.connectTimeout,
+        _reconnectBaseDelay = reconnectBaseDelay ?? const Duration(seconds: 1);
 
   final WebSocketTransport _transport;
   final Duration _heartbeatInterval;
   final Duration _connectTimeout;
+  final Duration _reconnectBaseDelay;
   final StreamController<String> _messages = StreamController<String>.broadcast();
 
   ServerConfig _config;
@@ -172,8 +176,12 @@ class WebSocketClient {
     _attempt++;
     if (_attempt > 5) return;
     _reconnectTimer?.cancel();
-    final seconds = _attempt == 1 ? 1 : (_attempt > 4 ? 30 : 1 << (_attempt - 1));
-    _reconnectTimer = Timer(Duration(seconds: seconds), () {
+    final multiplier =
+        _attempt == 1 ? 1 : (_attempt > 4 ? 30 : 1 << (_attempt - 1));
+    final delay = Duration(
+      milliseconds: _reconnectBaseDelay.inMilliseconds * multiplier,
+    );
+    _reconnectTimer = Timer(delay, () {
       unawaited(_reconnect());
     });
   }
