@@ -2,7 +2,7 @@
 
 TikFlow là một client VPN iOS dùng cho **tài khoản nội bộ**, được xây dựng từ plugin `flutter_vless` (Xray/V2Ray) và kết nối tới backend điều khiển TikTunnel. Mục tiêu của dự án là cung cấp một ứng dụng iOS tối giản: đăng nhập bằng tài khoản nội bộ, đăng ký thiết bị, nhận cấu hình VLESS do backend cấp và thiết lập đường hầm VPN thông qua Network Extension — không có đăng ký công khai, không nhập cấu hình thủ công.
 
-Trạng thái phát hành hiện tại: **v1.0.0+2**, IPA chưa ký (`unsigned`). Xem chi tiết tại phần [Tải xuống](#tải-xuống).
+Trạng thái phát hành hiện tại: **v1.0.0+3**, IPA chưa ký (`unsigned`). Xem chi tiết tại phần [Tải xuống](#tải-xuống).
 
 ## Tính năng
 
@@ -32,7 +32,7 @@ Những nội dung **không** được quảng cáo là đã hoàn thiện: kế
 
 ### Cài IPA
 
-1. Tải `TikFlow-unsigned-2.ipa` từ [GitHub Releases](https://github.com/osw000943-afk/tikflow/releases/latest) hoặc dùng bản trong `releases/`.
+1. Tải `TikFlow-unsigned-3.ipa` từ [GitHub Releases](https://github.com/osw000943-afk/tikflow/releases/latest) hoặc dùng bản trong `releases/`.
 2. Tự ký lại IPA bằng chứng chỉ của bạn theo hướng dẫn trong [`docs/BUILD_AND_SIGNING.md`](docs/BUILD_AND_SIGNING.md) (ký framework/extension trước, sau đó ký app với entitlements tương ứng), hoặc mở `Payload/Runner.app` trong Xcode và archive/export lại với team của bạn.
 3. Cài bản đã ký bằng Xcode, AltStore/Sideloadly hoặc dịch vụ phân phối nội bộ của bạn.
 4. Vào **Settings → General → VPN & Device Management**, tin tưởng chứng chỉ/developer profile.
@@ -51,18 +51,18 @@ Những nội dung **không** được quảng cáo là đã hoàn thiện: kế
 ## Tải xuống
 
 - GitHub Releases: <https://github.com/osw000943-afk/tikflow/releases/latest>
-- Phiên bản mới nhất đã kiểm tra: **v1.0.0+2** (build `2`, commit `5fca29b`), tạo bởi workflow `ios-release.yml` trên `macos-15`.
-- Bản lưu trong repository: `releases/TikFlow-unsigned-2.ipa`.
+- Phiên bản mới nhất đã kiểm tra: **v1.0.0+3** (build `3`, commit `60fc174`), tạo bởi workflow `ios-release.yml` trên `macos-15`.
+- Bản lưu trong repository: `releases/TikFlow-unsigned-3.ipa`.
 - Changelog: [CHANGELOG.md](CHANGELOG.md) (lịch sử upstream `flutter_vless`) và `git log` cho các thay đổi riêng của TikFlow. Các bản cũ vẫn giữ nguyên trên GitHub Releases (bản đầu tiên là v1.0.0+1); release mới không ghi đè release cũ.
 - SHA-256 của IPA chính thức:
 
   ```
-  4253ab34129470782f772c3f844fdda3a9edf075db00f604c8404beadf3fbd3d  TikFlow-unsigned-2.ipa
+  22b0e7a0e99a0f5942551df85015cf94ba27ec65c57ecbc58a0c48f1b03e724f  TikFlow-unsigned-3.ipa
   ```
 
-- Kiểm tra: `shasum -a 256 TikFlow-unsigned-2.ipa` (macOS) hoặc `sha256sum TikFlow-unsigned-2.ipa` (Linux).
+- Kiểm tra: `shasum -a 256 TikFlow-unsigned-3.ipa` (macOS) hoặc `sha256sum TikFlow-unsigned-3.ipa` (Linux).
 
-Cấu trúc IPA đã được kiểm tra: file ZIP không lỗi, chứa `Payload/Runner.app`, bundle id `com.tikflow.app`, version `1.0.0` (build `2`), `MinimumOSVersion 15.0`, kiến trúc `arm64` cho `Runner` và `XrayTunnel`, kèm `XrayTunnel.appex` và `VlessControls.appex`. **IPA không có chữ ký và không có provisioning profile**, nên chưa thể cài trực tiếp; phải tự ký lại. GitHub Release chỉ đính kèm IPA; dSYM/xcarchive/checksum được giữ riêng trong artifact của GitHub Actions.
+Cấu trúc IPA đã được kiểm tra: file ZIP không lỗi, chứa `Payload/Runner.app`, bundle id `com.tikflow.app`, version `1.0.0` (build `3`), `MinimumOSVersion 15.0`, kiến trúc `arm64` cho `Runner` và `XrayTunnel`, kèm `XrayTunnel.appex` và `VlessControls.appex`; Info.plist **không còn khóa ATS/ngoại lệ HTTP**. **IPA không có chữ ký và không có provisioning profile**, nên chưa thể cài trực tiếp; phải tự ký lại. GitHub Release chỉ đính kèm IPA; dSYM/xcarchive/checksum được giữ riêng trong artifact của GitHub Actions.
 
 ## Build từ source
 
@@ -104,7 +104,7 @@ Cấu hình quan trọng: bundle id `com.tikflow.app` / `com.tikflow.app.XrayTun
 5. Lưu IPA, xcarchive, dSYM, checksum và release notes vào artifact riêng của Actions để debug (30 ngày).
 6. Từ chối phát hành nếu tag `v1.0.0+<build>` đã tồn tại (không ghi đè release cũ), sau đó tạo release mới và **chỉ đính kèm file IPA**.
 
-Kết quả kiểm chứng: run `46227990192` (`2026-11-29`) hoàn thành `success` (gồm cả bước verify IPA và chặn ghi đè release), tạo release `v1.0.0+2` với đúng một asset IPA. Các bản cập nhật tài liệu dùng commit có `[skip ci]` để không tạo vòng lặp build/release.
+Kết quả kiểm chứng: run `46229379515` (`2026-11-29`) hoàn thành `success` — `flutter analyze`, `flutter test`, archive, verify IPA, chặn ghi đè release — tạo release `v1.0.0+3` với đúng một asset IPA. Các bản cập nhật tài liệu dùng commit có `[skip ci]` để không tạo vòng lặp build/release.
 
 ## Bảo mật
 
