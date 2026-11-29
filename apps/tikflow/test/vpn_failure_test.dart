@@ -34,6 +34,24 @@ void main() {
 
     expect(failure.stage, VpnStage.permission);
     expect(failure.message, contains('Network Extension'));
+    expect(failure.requiresVpnPermission, isTrue);
+  });
+
+  test('NEVPNErrorConfigurationProviderFailed is tagged from native details',
+      () {
+    final failure = VpnFailure.fromPlatformException(PlatformException(
+      code: 'VPN_PERMISSION_ERROR',
+      message: 'Native operation failed (code 10)',
+      details: {
+        'stage': 'permission',
+        'domain': 'NEVPNError',
+        'nativeCode': 10,
+        'nativeReason': 'vpnPermissionRequired',
+      },
+    ));
+
+    expect(failure.requiresVpnPermission, isTrue);
+    expect(failure.nativeCode, 10);
   });
 
   test('preparation codes map to their real stage', () {

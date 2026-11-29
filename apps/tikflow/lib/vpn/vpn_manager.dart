@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../auth/token_store.dart';
+import '../core/tikflow_log.dart';
 import '../networking/api_client.dart';
 import '../networking/api_exception.dart';
 import '../services/device_registration_service.dart';
@@ -48,6 +49,7 @@ class VpnManager extends ChangeNotifier {
   String? get error => _error;
   String? get errorDetail => _errorDetail;
   VpnFailure? get lastFailure => _lastFailure;
+  bool get needsVpnPermission => _lastFailure?.requiresVpnPermission ?? false;
   DateTime? get connectedAt => _connectedAt;
   VpnPhase get phase => engine.phase;
 
@@ -92,12 +94,14 @@ class VpnManager extends ChangeNotifier {
     _errorDetail = null;
     _lastFailure = null;
     diagnostics.add('config', 'begin');
+    TikFlowLog.vpnManager('connect begin');
     _notify();
 
     try {
       final deviceId = await deviceService.ensureRegistered();
       final prepared = await configService.prepare(deviceId: deviceId);
       diagnostics.add('config', 'ready');
+      TikFlowLog.vpnManager('config ready; starting engine');
       await engine.connect(
         xrayConfig: prepared.xrayConfig,
         remark: prepared.remark,
@@ -107,12 +111,16 @@ class VpnManager extends ChangeNotifier {
       _error = error.userMessage;
       _errorDetail = 'config · ${error.code}';
       diagnostics.error('config', 'failed', code: error.code);
+      TikFlowLog.vpnManager('config failed ${error.code}');
       return false;
     } catch (error) {
       final failure = vpnFailure(error);
       _error = failure.message;
       _errorDetail = failure.detailLabel;
       _lastFailure = failure;
+      TikFlowLog.vpnManager(
+        'connect failed ${failure.detailLabel} permission=${failure.requiresVpnPermission}',
+      );
       return false;
     } finally {
       _busy = false;
@@ -123,6 +131,7 @@ class VpnManager extends ChangeNotifier {
   Future<void> disconnect() async {
     if (_busy) return;
     _busy = true;
+    TikFlowLog.vpnManager('disconnect begin');
     _notify();
     try {
       await engine.disconnect();
@@ -142,6 +151,7 @@ class VpnManager extends ChangeNotifier {
   Future<bool> reconnect() async {
     if (_busy) return false;
     diagnostics.add('termination', 'reconnect-requested');
+    TikFlowLog.vpnManager('reconnect requested');
     await disconnect();
     return connect();
   }
@@ -161,6 +171,7 @@ class VpnManager extends ChangeNotifier {
     _errorDetail = null;
     _lastFailure = null;
     diagnostics.add('termination', 'teardown');
+    TikFlowLog.vpnManager('teardown');
     _notify();
   }
 

@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
 import '../core/app_config.dart';
+import '../core/tikflow_log.dart';
 import '../models/auth_models.dart';
 import '../models/metrics_models.dart';
 import '../models/vpn_models.dart';
@@ -22,9 +24,22 @@ class ApiClient {
     http.Client? httpClient,
     String? baseUrl,
     ServerConfig? config,
-  })  : _httpClient = httpClient ?? http.Client(),
+  })  : _httpClient = httpClient ?? _createHttpClient(),
         _config = config ??
             (baseUrl == null ? ServerConfig.defaults : ServerConfig.parse(baseUrl));
+
+  static http.Client _createHttpClient() {
+    if (!AppConfig.allowUntrustedTls) return http.Client();
+
+    // TODO: Xóa bỏ khi lên Production — chỉ dùng cho backend tự ký lúc dev.
+    // Chỉ có thể bật bằng --dart-define=TIKFLOW_DEV_ALLOW_UNTRUSTED_TLS=true
+    // và bị kReleaseMode chặn trong bản Release.
+    final client = HttpClient()
+      ..badCertificateCallback =
+          (X509Certificate cert, String host, int port) => true;
+    TikFlowLog.api('WARNING: dev-only TLS certificate verification disabled');
+    return http.IOClient(client);
+  }
 
   final http.Client _httpClient;
   ServerConfig _config;
@@ -81,6 +96,7 @@ class ApiClient {
     _assertTransportAllowed();
 
     final uri = _uri(path, query);
+    TikFlowLog.api('$method ${uri.path} scheme=${uri.scheme} auth=$auth');
     final request = http.Request(method, uri);
     request.headers['accept'] = 'application/json';
     if (body != null) {
@@ -99,9 +115,12 @@ class ApiClient {
       response = await http.Response.fromStream(streamed)
           .timeout(AppConfig.requestTimeout);
     } on TimeoutException {
+      TikFlowLog.api('failure code=timeout');
       throw classifyTimeout();
     } catch (error) {
-      throw classifyNetworkFailure(error);
+      final failure = classifyNetworkFailure(error);
+      TikFlowLog.api('failure code=${failure.code}');
+      throw failure;
     }
 
     if (response.statusCode == 401 && auth && allowRefresh) {

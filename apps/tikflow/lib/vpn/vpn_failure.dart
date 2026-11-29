@@ -33,6 +33,7 @@ class VpnFailure implements Exception {
     this.domain,
     this.nativeCode,
     this.reason,
+    this.requiresVpnPermission = false,
   });
 
   final String code;
@@ -47,6 +48,10 @@ class VpnFailure implements Exception {
 
   /// Sanitized, allow-listed native reason. Never raw NSError text.
   final String? reason;
+
+  /// True for NEVPNErrorConfigurationProviderFailed / permission-denied, so
+  /// the UI can ask the user to approve the VPN configuration in Settings.
+  final bool requiresVpnPermission;
 
   factory VpnFailure.fromPlatformException(PlatformException error) {
     final raw = error.details;
@@ -65,6 +70,9 @@ class VpnFailure implements Exception {
       domain: details['domain']?.toString(),
       nativeCode: native is int ? native : null,
       reason: (reason == null || reason.isEmpty) ? error.message : reason,
+      requiresVpnPermission:
+          details['nativeReason'] == 'vpnPermissionRequired' ||
+              code == 'VPN_PERMISSION_ERROR',
       message: _messageFor(code, stage),
     );
   }
@@ -98,8 +106,9 @@ class VpnFailure implements Exception {
   static String _messageFor(String code, VpnStage stage) {
     switch (code) {
       case 'VPN_PERMISSION_ERROR':
-        return 'Không thiết lập được cấu hình Network Extension. '
-            'Kiểm tra entitlements và provisioning profile.';
+        return 'Cần cấp quyền VPN hoặc cấu hình Network Extension chưa hợp lệ. '
+            'Vào Cài đặt > VPN để cho phép TikFlow, hoặc kiểm tra entitlements '
+            'và provisioning profile.';
       case 'VPN_ROUTING_UNAVAILABLE':
         return 'Core Xray không hỗ trợ định tuyến VPN yêu cầu.';
       case 'INVALID_VPN_ROUTING':

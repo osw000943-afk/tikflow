@@ -1355,6 +1355,7 @@ open class FlutterVlessPacketTunnelProvider: NEPacketTunnelProvider {
             } else if (message == "xray_traffic"){
                 logTrafficStats(context: "poll")
                 let stats = Socks5Tunnel.stats
+                publishTrafficStats(bytesIn: Int(stats.down.bytes), bytesOut: Int(stats.up.bytes))
                 completionHandler?("\(stats.up.bytes),\(stats.down.bytes)".data(using: .utf8))
             } else if (message == "xray_debug" || message == NativeLogPrivacy.snapshotCommand) {
                 // This bridge is intentionally part of the runtime API used by
@@ -1852,12 +1853,27 @@ open class FlutterVlessPacketTunnelProvider: NEPacketTunnelProvider {
         ])
     }
 
+    private var trafficGroupIdentifier: String? {
+        (protocolConfiguration as? NETunnelProviderProtocol)?
+            .providerConfiguration?["groupIdentifier"] as? String
+    }
+
+    /// Publishes only real counters from the active SOCKS worker, and only
+    /// while the provider reports itself ready. Nothing is fabricated here.
+    private func publishTrafficStats(bytesIn: Int, bytesOut: Int) {
+        guard isForwardingReady() else { return }
+        SharedTrafficStats.write(
+            bytesIn: bytesIn, bytesOut: bytesOut,
+            to: trafficGroupIdentifier)
+    }
+
     private func logTrafficStats(context: String) {
         guard Date().timeIntervalSince(lastTrafficLogDate) >= 5 || context != "poll" else {
             return
         }
         lastTrafficLogDate = Date()
         let stats = Socks5Tunnel.stats
+        publishTrafficStats(bytesIn: Int(stats.down.bytes), bytesOut: Int(stats.up.bytes))
         rememberTunnelLog("Traffic \(context): upPackets=\(stats.up.packets) upBytes=\(stats.up.bytes) downPackets=\(stats.down.packets) downBytes=\(stats.down.bytes)")
         tunnelLog.info("Traffic stats context=\(context, privacy: .public) upPackets=\(stats.up.packets, privacy: .public) upBytes=\(stats.up.bytes, privacy: .public) downPackets=\(stats.down.packets, privacy: .public) downBytes=\(stats.down.bytes, privacy: .public)")
     }

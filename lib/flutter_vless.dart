@@ -285,6 +285,15 @@ class FlutterVless {
   Future<VlessCoreCapabilities> getCoreCapabilities() =>
       VlessPlatform.instance.getCoreCapabilities();
 
+  /// Reads counters published by the packet tunnel into the App Group.
+  /// Returns null until the extension has written a verified sample.
+  Future<VlessSharedTrafficStats?> getSharedTrafficStats({
+    required String groupIdentifier,
+  }) =>
+      VlessPlatform.instance.sharedTrafficStats(
+        groupIdentifier: groupIdentifier,
+      );
+
   /// Checks an authored profile without opening sockets, requesting VPN
   /// permission, or changing an active session. This can run before initialization.
   ///

@@ -197,6 +197,7 @@ class _HomeScreenState extends State<HomeScreen> {
               _InlineError(
                 message: manager.error!,
                 detail: manager.errorDetail,
+                permissionRequired: manager.needsVpnPermission,
                 onDismiss: manager.clearError,
                 onShowDetails: _openDiagnostics,
               ),
@@ -698,11 +699,13 @@ class _InlineError extends StatelessWidget {
     required this.message,
     required this.onDismiss,
     this.detail,
+    this.permissionRequired = false,
     required this.onShowDetails,
   });
 
   final String message;
   final String? detail;
+  final bool permissionRequired;
   final VoidCallback onDismiss;
   final VoidCallback onShowDetails;
 
@@ -741,6 +744,18 @@ class _InlineError extends StatelessWidget {
               ),
             ],
           ),
+          if (permissionRequired)
+            const Padding(
+              padding: EdgeInsets.only(top: 4, left: 26),
+              child: Text(
+                'Trạng thái: Cần cấp quyền VPN',
+                style: TextStyle(
+                  color: TikFlowColors.danger,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
           if (detail != null) ...[
             const SizedBox(height: 4),
             Padding(

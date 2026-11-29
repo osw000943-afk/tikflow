@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_vless/flutter_vless.dart';
 
 import '../core/app_config.dart';
+import '../core/tikflow_log.dart';
 import 'vpn_diagnostics.dart';
 import 'vpn_failure.dart';
 
@@ -21,10 +24,16 @@ enum VpnPhase {
 /// Failures carry the native stage/code so the UI can show the real cause.
 class VlessEngine extends ChangeNotifier {
   VlessEngine({VpnDiagnostics? diagnostics})
-      : diagnostics = diagnostics ?? VpnDiagnostics() {
-    _engine = FlutterVless(onStatusChanged: _handleStatus);
+      : diagnostics = diagnostics ?? VpnDiagnostics(),
+        _options = AppConfig.disableOnDemandInDev
+            ? const VlessOptions(
+                protection: ProtectionOptions(onDemand: OnDemandMode.disabled),
+              )
+            : const VlessOptions() {
+    _engine = FlutterVless(onStatusChanged: _handleStatus, options: _options);
   }
 
+  final VlessOptions _options;
   late final FlutterVless _engine;
   bool _initialized = false;
   bool _disposed = false;
@@ -34,6 +43,13 @@ class VlessEngine extends ChangeNotifier {
   String? _lastError;
   VpnFailure? _lastFailure;
 
+  int? _sharedBytesIn;
+  int? _sharedBytesOut;
+  DateTime? _sharedAt;
+  int _sharedUploadBps = 0;
+  int _sharedDownloadBps = 0;
+  Timer? _statsTimer;
+
   final VpnDiagnostics diagnostics;
 
   VpnPhase get phase => _phase;
@@ -42,10 +58,18 @@ class VlessEngine extends ChangeNotifier {
   VpnFailure? get lastFailure => _lastFailure;
 
   int get durationSeconds => _lastStatus?.duration ?? 0;
-  int get uploadBytes => _lastStatus?.upload ?? 0;
-  int get downloadBytes => _lastStatus?.download ?? 0;
-  int get uploadBps => _lastStatus?.uploadSpeed ?? 0;
-  int get downloadBps => _lastStatus?.downloadSpeed ?? 0;
+  int get uploadBytes => _sharedBytesOut ?? _lastStatus?.upload ?? 0;
+  int get downloadBytes => _sharedBytesIn ?? _lastStatus?.download ?? 0;
+
+  // Shared App Group counters are authoritative once the extension publishes
+  // them. Before that, fall back to the status stream. A tunnel that is not
+  // connected never reports traffic.
+  int get uploadBps => _phase == VpnPhase.connected
+      ? (_sharedAt != null ? _sharedUploadBps : _lastStatus?.uploadSpeed ?? 0)
+      : 0;
+  int get downloadBps => _phase == VpnPhase.connected
+      ? (_sharedAt != null ? _sharedDownloadBps : _lastStatus?.downloadSpeed ?? 0)
+      : 0;
 
   bool get isActive =>
       _phase == VpnPhase.connected ||
@@ -64,6 +88,7 @@ class VlessEngine extends ChangeNotifier {
         _lastError = null;
         _lastFailure = null;
         diagnostics.add('establishment', 'provider-connected');
+        _startStatsPolling();
         break;
       case VlessConnectionState.connecting:
         _phase = (_phase == VpnPhase.connected ||
@@ -79,6 +104,7 @@ class VlessEngine extends ChangeNotifier {
       case VlessConnectionState.disconnected:
         _phase = VpnPhase.disconnected;
         diagnostics.add('termination', 'provider-disconnected');
+        _stopStatsPolling();
         break;
       case VlessConnectionState.unknown:
         break;
@@ -89,6 +115,9 @@ class VlessEngine extends ChangeNotifier {
   Future<void> initialize() async {
     if (_initialized) return;
     diagnostics.add('initialize', 'begin');
+    TikFlowLog.vpnEngine(
+      'initialize begin onDemand=${AppConfig.disableOnDemandInDev ? 'disabled-dev' : 'default'}',
+    );
     try {
       await _engine.initializeVless(
         providerBundleIdentifier: AppConfig.baseBundleIdentifier,
@@ -96,8 +125,10 @@ class VlessEngine extends ChangeNotifier {
       );
       _initialized = true;
       diagnostics.add('initialize', 'ok');
+      TikFlowLog.vpnEngine('initialize ok');
     } catch (error) {
       final failure = vpnFailure(error);
+      TikFlowLog.vpnEngine('initialize failed ${failure.detailLabel}');
       _recordFailure(failure);
       throw failure;
     }
@@ -133,13 +164,20 @@ class VlessEngine extends ChangeNotifier {
     }
     _lastError = null;
     _lastFailure = null;
+    _sharedBytesIn = null;
+    _sharedBytesOut = null;
+    _sharedAt = null;
+    _sharedUploadBps = 0;
+    _sharedDownloadBps = 0;
     _phase = VpnPhase.connecting;
     diagnostics.add('start', 'begin');
+    TikFlowLog.vpnEngine('connect begin');
     _notify();
 
     try {
       await initialize();
       diagnostics.add('permission', 'begin');
+      TikFlowLog.vpnEngine('requestPermission begin');
       final permitted = await _engine.requestPermission();
       if (!permitted) {
         throw const VpnFailure(
@@ -150,8 +188,10 @@ class VlessEngine extends ChangeNotifier {
         );
       }
       diagnostics.add('permission', 'ok');
+      TikFlowLog.vpnEngine('permission ok');
       final routing = await _routingIntent();
       diagnostics.add('start', 'native-request');
+      TikFlowLog.vpnEngine('startVless requested');
       await _engine.startVless(
         remark: remark,
         config: xrayConfig,
@@ -161,6 +201,7 @@ class VlessEngine extends ChangeNotifier {
       // Native status events own the connected transition.
     } catch (error) {
       final failure = vpnFailure(error);
+      TikFlowLog.vpnEngine('connect failed ${failure.detailLabel}');
       _recordFailure(failure);
       throw failure;
     }
@@ -175,6 +216,7 @@ class VlessEngine extends ChangeNotifier {
       await _engine.stopVless();
       _phase = VpnPhase.disconnected;
       _lastError = null;
+      _stopStatsPolling();
       diagnostics.add('stop', 'ok');
     } catch (error) {
       final failure = vpnFailure(error);
@@ -209,6 +251,54 @@ class VlessEngine extends ChangeNotifier {
     }
   }
 
+  void _startStatsPolling() {
+    if (_statsTimer != null) return;
+    TikFlowLog.vpnEngine('start App Group stats polling');
+    unawaited(_pollSharedStats());
+    _statsTimer = Timer.periodic(
+      const Duration(seconds: 2),
+      (_) => unawaited(_pollSharedStats()),
+    );
+  }
+
+  void _stopStatsPolling() {
+    if (_statsTimer == null) return;
+    TikFlowLog.vpnEngine('stop App Group stats polling');
+    _statsTimer?.cancel();
+    _statsTimer = null;
+    _sharedAt = null;
+    _sharedUploadBps = 0;
+    _sharedDownloadBps = 0;
+  }
+
+  Future<void> _pollSharedStats() async {
+    if (_phase != VpnPhase.connected) return;
+    try {
+      final stats = await _engine.getSharedTrafficStats(
+        groupIdentifier: AppConfig.appGroupIdentifier,
+      );
+      if (stats == null || _phase != VpnPhase.connected) return;
+      final now = DateTime.now();
+      final previousAt = _sharedAt;
+      final elapsedMs = previousAt == null ? 0 : now.difference(previousAt).inMilliseconds;
+      if (elapsedMs > 0) {
+        final downDelta = stats.bytesIn - (_sharedBytesIn ?? stats.bytesIn);
+        final upDelta = stats.bytesOut - (_sharedBytesOut ?? stats.bytesOut);
+        _sharedDownloadBps = downDelta >= 0 ? downDelta * 1000 ~/ elapsedMs : 0;
+        _sharedUploadBps = upDelta >= 0 ? upDelta * 1000 ~/ elapsedMs : 0;
+      }
+      _sharedBytesIn = stats.bytesIn;
+      _sharedBytesOut = stats.bytesOut;
+      _sharedAt = now;
+      diagnostics.add('traffic', 'app-group-sample');
+      _notify();
+    } catch (_) {
+      // Keep the last verified sample; never invent counters.
+      diagnostics.add('traffic', 'app-group-sample-unavailable',
+          level: VpnDiagnosticLevel.warning);
+    }
+  }
+
   void _recordFailure(VpnFailure failure) {
     _phase = VpnPhase.error;
     _lastFailure = failure;
@@ -227,6 +317,8 @@ class VlessEngine extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _statsTimer?.cancel();
+    _statsTimer = null;
     super.dispose();
   }
 }

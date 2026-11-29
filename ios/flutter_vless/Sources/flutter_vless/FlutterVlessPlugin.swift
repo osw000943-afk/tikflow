@@ -709,6 +709,8 @@ public class FlutterVlessPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
             stopVless(result: result)
         case "getCoreVersion":
             getCoreVersion(result: result)
+        case "getSharedTrafficStats":
+            getSharedTrafficStats(call: call, result: result)
         case "getCoreCapabilities":
             result(NativeCoreInspection.capabilities(coreVersion: XRayGetVersion(),
                 profileValidation: FLVlessHasCorePreflight(), vpnRouting: FLVlessCoreRoutingCapability(),
@@ -857,17 +859,36 @@ public class FlutterVlessPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
         Task { result((try? await operation.value) ?? -1) }
     }
 
+    private func getSharedTrafficStats(call: FlutterMethodCall, result: @escaping FlutterResult) {
+        let groupIdentifier = (call.arguments as? [String: Any])?["groupIdentifier"] as? String
+        guard let snapshot = SharedTrafficStats.read(from: groupIdentifier) else {
+            result(nil)
+            return
+        }
+        result([
+            "bytesIn": snapshot.bytesIn,
+            "bytesOut": snapshot.bytesOut,
+            "updatedAt": snapshot.updatedAt
+        ])
+    }
+
     /// Redacted bridge metadata. Raw NSError text, URLs, tokens, UUIDs and
     /// configuration bodies never cross the method channel.
     private func vpnFailureDetails(_ error: Error, stage: String) -> [String: Any] {
         let original = error as NSError
-        return [
+        var details: [String: Any] = [
             "stage": stage,
             "domain": original.domain,
             "nativeCode": original.code,
             "errorType": String(describing: Swift.type(of: error)),
             "reason": NativeLogPrivacy.operationError(error).localizedDescription
         ]
+        // NEVPNErrorConfigurationProviderFailed = 10; read/write permission
+        // denied = 6/7. All mean the user must approve the VPN configuration.
+        if let vpnError = error as? NEVPNError, [6, 7, 10].contains(vpnError.code.rawValue) {
+            details["nativeReason"] = "vpnPermissionRequired"
+        }
+        return details
     }
 
     private func startVless(call: FlutterMethodCall, result: @escaping FlutterResult,
@@ -1276,7 +1297,7 @@ final class PacketTunnelManager: ObservableObject {
         configuration.providerConfiguration = ["configSchemaVersion": TunnelSecretProfile.schemaVersion,
                                                "groupIdentifier": groupIdentifier ?? ""]
         manager.protocolConfiguration = configuration
-        manager.localizedDescription = remark
+        manager.localizedDescription = providerDisplayName
         manager.isEnabled = false
         manager.isOnDemandEnabled = false
         manager.onDemandRules = nil
@@ -1345,7 +1366,7 @@ final class PacketTunnelManager: ObservableObject {
         safe["keychainAccessGroup"] = store.accessGroup
         configuration.providerConfiguration = safe
         manager.protocolConfiguration = configuration
-        manager.localizedDescription = remark
+        manager.localizedDescription = providerDisplayName
         if !preserveRecoveryPolicy {
             manager.isEnabled = activate
             // The provider arms the requested recovery policy only after its
@@ -1656,13 +1677,31 @@ final class PacketTunnelManager: ObservableObject {
     }
 
 
+    /// Host rebrands override the upstream label. `remark` remains the fallback.
+    private var providerDisplayName: String {
+        Bundle.main.object(forInfoDictionaryKey: "FlutterVlessProviderDisplayName") as? String ?? remark
+    }
+
     private func loadTunnelProviderManager() async throws -> NETunnelProviderManager? {
         do {
             let managers = try await NETunnelProviderManager.loadAllFromPreferences()
             pluginLog.info("Loaded \(managers.count, privacy: .public) tunnel manager(s) from preferences")
 
+            // Remove stale development profiles. Never touch a live session.
+            let stale = managers.filter { $0.localizedDescription == "LocalDevVPN" }
+            for candidate in stale {
+                guard candidate.connection.status == .disconnected ||
+                      candidate.connection.status == .invalid else { continue }
+                do {
+                    try await candidate.removeFromPreferences()
+                    pluginLog.info("Removed stale LocalDevVPN tunnel profile")
+                } catch {
+                    pluginLog.warning("Could not remove stale LocalDevVPN profile code=\((error as NSError).code, privacy: .public)")
+                }
+            }
 
-            guard let reval = managers.first(where: {
+            let usable = managers.filter { $0.localizedDescription != "LocalDevVPN" }
+            guard let reval = usable.first(where: {
                 guard let configuration = $0.protocolConfiguration as? NETunnelProviderProtocol else {
                     return false
                 }

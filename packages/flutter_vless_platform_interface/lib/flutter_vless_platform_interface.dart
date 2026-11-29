@@ -15,5 +15,6 @@ export 'src/vpn_routing_options.dart';
 export 'src/vless_preparation_report.dart';
 export 'src/vless_options.dart';
 export 'src/vless_status.dart';
+export 'src/vless_shared_traffic_stats.dart';
 export 'src/vless_method_channel_adapter.dart';
 export 'src/method_channel_vless_platform.dart';

@@ -10,6 +10,7 @@ class FakeVlessPlatform extends VlessPlatform {
   bool permission = true;
   bool routingCapability = true;
   Object? startError;
+  VlessSharedTrafficStats? sharedStats;
   final List<VpnRoutingOptions?> starts = <VpnRoutingOptions?>[];
 
   @override
@@ -29,8 +30,18 @@ class FakeVlessPlatform extends VlessPlatform {
   Future<bool> requestPermission() async => permission;
 
   @override
+  Future<VlessCapabilities> getCapabilities() async =>
+      const VlessCapabilities(optionsVersion: 1);
+
+  @override
   Future<VlessCoreCapabilities> getCoreCapabilities() async =>
       VlessCoreCapabilities(vpnRouting: routingCapability);
+
+  @override
+  Future<VlessSharedTrafficStats?> sharedTrafficStats({
+    required String groupIdentifier,
+  }) async =>
+      sharedStats;
 
   @override
   Future<void> startVless({
@@ -142,5 +153,25 @@ void main() {
       diagnostics.events.any((e) => e.status == 'routing-ordinary'),
       isTrue,
     );
+  });
+
+  test('App Group counters are used only while the tunnel is connected',
+      () async {
+    fake.sharedStats = VlessSharedTrafficStats(
+      bytesIn: 1200,
+      bytesOut: 340,
+      updatedAt: DateTime.now().toUtc(),
+    );
+
+    await connect();
+    fake.emit(VlessConnectionState.connected);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(engine.downloadBytes, 1200);
+    expect(engine.uploadBytes, 340);
+
+    fake.emit(VlessConnectionState.disconnected);
+    expect(engine.downloadBps, 0);
+    expect(engine.uploadBps, 0);
   });
 }

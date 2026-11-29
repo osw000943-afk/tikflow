@@ -72,9 +72,9 @@ Both `http://` and `https://` are accepted for `TIKFLOW_API_BASE_URL`:
 
 ```bash
 flutter build ios --release \
-  --dart-define=TIKFLOW_CLIENT_VERSION=1.0.0 \
+  --dart-define=TIKFLOW_CLIENT_VERSION=1.0.1 \
   --dart-define=TIKFLOW_API_BASE_URL=https://vn-hn.cldcode.host:23952 \
-  --build-name=1.0.0 --build-number=42
+  --build-name=1.0.1 --build-number=42
 ```
 
 TLS is validated by iOS at all times: certificate validation is never disabled,
@@ -103,7 +103,7 @@ out so tokens from the old server are not sent to the new one.
 3. `xcodebuild archive` with `CODE_SIGNING_ALLOWED=NO`.
 4. `Runner.app` is packed into `Payload/` and zipped as `TikFlow-unsigned-<build>.ipa`.
 5. dSYM archive, SHA256 checksums, artifact upload.
-6. GitHub Release tagged `v1.0.0+BUILD_NUMBER` with commit list.
+6. GitHub Release tagged `v1.0.1+BUILD_NUMBER` with commit list.
 
 No signing secrets are required. See `docs/BUILD_AND_SIGNING.md` for how to
 re-sign the unsigned IPA with your own certificate and provisioning profiles.

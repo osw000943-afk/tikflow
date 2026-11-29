@@ -4,6 +4,7 @@
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'balancer_selection.dart';
 import 'vless_status.dart';
+import 'vless_shared_traffic_stats.dart';
 import 'android_dns_policy.dart';
 import 'vpn_routing_options.dart';
 import 'vless_options.dart';
@@ -82,6 +83,14 @@ abstract class VlessPlatform extends PlatformInterface {
   /// Reports features of the installed Core independently of OS VPN options.
   Future<VlessCoreCapabilities> getCoreCapabilities() async =>
       const VlessCoreCapabilities();
+
+  /// Reads real counters written by the packet tunnel into the App Group.
+  ///
+  /// Returns null when the extension has not published a verified sample.
+  Future<VlessSharedTrafficStats?> sharedTrafficStats({
+    required String groupIdentifier,
+  }) async =>
+      null;
 
   /// Checks a single authored configuration without starting or changing a session.
   ///

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../core/app_config.dart';
+import '../core/tikflow_log.dart';
 import 'api_client.dart';
 import 'api_exception.dart';
 import 'server_config.dart';
@@ -52,6 +53,7 @@ class ServerSettingsController extends ChangeNotifier {
   Future<void> load() async {
     final saved = await store.read();
     if (saved == null) return;
+    TikFlowLog.config('restored ${saved.protocolLabel} host=${saved.host} port=${saved.effectivePort}');
     _config = saved;
     _apply();
     _error = null;
@@ -63,6 +65,9 @@ class ServerSettingsController extends ChangeNotifier {
   /// Returns `true` when the endpoint changed, meaning any cached tokens belong
   /// to the previous server and the session must be discarded.
   Future<bool> apply(ServerConfig next) async {
+    TikFlowLog.config(
+      'apply ${next.protocolLabel} host=${next.host} port=${next.effectivePort} basePath=${next.basePath}',
+    );
     _validate(next);
     await store.write(next);
     final requiresReauth = !next.isSameEndpoint(_config);

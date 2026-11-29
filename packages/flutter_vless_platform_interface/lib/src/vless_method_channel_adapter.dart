@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'vless_platform.dart';
 import 'vless_status.dart';
+import 'vless_shared_traffic_stats.dart';
 import 'android_dns_policy.dart';
 import 'balancer_selection.dart';
 import 'vpn_routing_options.dart';
@@ -134,6 +135,24 @@ class VlessMethodChannelAdapter extends VlessPlatform {
       return const VlessCoreCapabilities();
     } on PlatformException {
       return const VlessCoreCapabilities();
+    }
+  }
+
+  @override
+  Future<VlessSharedTrafficStats?> sharedTrafficStats({
+    required String groupIdentifier,
+  }) async {
+    try {
+      final reply = await methodChannel.invokeMapMethod<Object?, Object?>(
+        'getSharedTrafficStats',
+        {'groupIdentifier': groupIdentifier},
+      );
+      if (reply == null) return null;
+      return VlessSharedTrafficStats.fromMap(reply);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
     }
   }
 

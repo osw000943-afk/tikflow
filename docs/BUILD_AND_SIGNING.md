@@ -22,7 +22,7 @@ Bundle identifiers / capabilities:
 cd apps/tikflow
 flutter pub get
 flutter build ios --config-only --no-codesign \
-  --build-name=1.0.0 --build-number=<BUILD>
+  --build-name=1.0.1 --build-number=<BUILD>
 cd ios
 pod install --repo-update
 xcodebuild -resolvePackageDependencies \
