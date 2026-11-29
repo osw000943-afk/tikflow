@@ -327,6 +327,7 @@ open class FlutterVlessPacketTunnelProvider: NEPacketTunnelProvider {
 
     open override func startTunnel(options: [String : NSObject]? = nil) async throws {
         let startupTiming = NativeDiagnosticTimer()
+        rememberTunnelLog("Start tunnel requested")
         guard let configuration = protocolConfiguration as? NETunnelProviderProtocol else {
             throw tunnelError("Missing tunnel provider configuration")
         }
@@ -380,10 +381,11 @@ open class FlutterVlessPacketTunnelProvider: NEPacketTunnelProvider {
         observer.start { [weak self] path in
             self?.watchdogQueue.async { [weak self] in self?.physicalPathChanged(path, epoch: epoch) }
         }
-        let snapshot = try await observer.initialSnapshot(deadline: ProcessInfo.processInfo.systemUptime + 5, onTimeout: { evidence in
+        let snapshot = try await observer.initialSnapshot(deadline: ProcessInfo.processInfo.systemUptime + 8, onTimeout: { evidence in
             rememberTunnelLog("Physical network path timed out before VPN routes: preference=\(evidence.preferenceObserved) scoped=\(evidence.scopedObservations) satisfied=\(evidence.satisfiedObservations) ownershipKnown=\(evidence.ownershipKnown) selectable=\(evidence.selectablePath)")
         })
         rememberTunnelLog("Startup timing phase=physical-path elapsedMs=\(physicalTiming.elapsedMilliseconds())")
+        rememberTunnelLog("Physical path selected: interfaceIndex=\(snapshot.interfaceIndex) ipv4=\(snapshot.supportsIPv4) ipv6=\(snapshot.supportsIPv6)")
         guard sessionAdmission.isCurrent(epoch) else { throw CancellationError() }
         try watchdogQueue.sync {
             guard sessionAdmission.isCurrent(epoch), runtimeSource?.epoch == epoch else { throw CancellationError() }
@@ -460,6 +462,8 @@ open class FlutterVlessPacketTunnelProvider: NEPacketTunnelProvider {
         // queries forwarding readiness before publishing CONNECTED.
         watchdogQueue.async { self.scheduleNativeRecovery(after: 0, epoch: epoch) }
         } catch {
+            let original = error as NSError
+            rememberTunnelLog("Start tunnel failed code=\(original.code, privacy: .public)")
             guard !runtimeAdmitted else { throw error }
             endpointAdmission.revoke(epoch)
             cancelStartupDiscovery(epoch: epoch)
@@ -482,8 +486,9 @@ open class FlutterVlessPacketTunnelProvider: NEPacketTunnelProvider {
                 if replaced() || (cleanupError as? TunnelOnDemandPolicy.Failure) == .profileChanged {
                     throw CancellationError()
                 }
+                // Cleanup failed, but the startup error is the root cause.
+                // Keep it; dropping it here hid real DNS/config failures.
                 rememberTunnelLog("Failed-start recovery cleanup could not be verified")
-                throw tunnelError("Unable to verify VPN recovery cleanup; disconnect from the app")
             }
             throw error
         }

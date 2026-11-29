@@ -33,11 +33,19 @@ public enum VlessSystemControl {
         return value
     }
 
+    /// Host apps declare their own Control Widget kind in Info.plist. The
+    /// fallback keeps the upstream example working, but a rebranded host must
+    /// supply its real kind or status changes reload nothing.
+    private static var controlKind: String {
+        Bundle.main.object(forInfoDictionaryKey: "FlutterVlessControlKindIdentifier") as? String
+            ?? "dev.tfox.flutter-vless.control"
+    }
+
     public static func reloadControls() {
         #if os(macOS) && compiler(<6.2)
         return
         #else
-        if #available(iOS 18.0, macOS 26.0, *) { ControlCenter.shared.reloadControls(ofKind: "dev.tfox.flutter-vless.control") }
+        if #available(iOS 18.0, macOS 26.0, *) { ControlCenter.shared.reloadControls(ofKind: controlKind) }
         #endif
     }
 

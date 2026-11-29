@@ -499,44 +499,42 @@ public class FlutterVlessPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
                     }
                     guard self.isCurrentTrafficPoll(manager, connectedDate: connectedDate, generation: generation) else { return }
                     self.emitStatus(duration: seconds, state: self.currentRuntimeState(), reason: "provider-readiness")
-                    guard self.currentRuntimeState() == "CONNECTED" else { return }
-                    let response = try await manager.sendProviderMessage(data: "xray_traffic".data(using: .utf8)!)
+                    // Poll counters whenever NE owns routes, not only after the
+                    // derived UI readiness flag flips. A slow SOCKS health check
+                    // must not be displayed as zero traffic.
+                    guard manager.status == .connected || manager.status == .reasserting else { return }
+                    guard let response = try await manager.sendProviderMessage(data: Data("xray_traffic".utf8)) else {
+                        pluginLog.warning("Traffic poll stage=provider-ipc status=no-reply")
+                        return
+                    }
                     guard self.isCurrentTrafficPoll(manager, connectedDate: connectedDate, generation: generation) else { return }
-                    self.uploadSpeed = 0
-                    self.downloadSpeed = 0
+                    let traffic = String(decoding: response, as: UTF8.self)
+                    let parts = traffic.split(separator: ",")
+                    guard parts.count >= 2, let up = Int(parts[0]), let down = Int(parts[1]), up >= 0, down >= 0 else {
+                        pluginLog.warning("Traffic poll stage=provider-ipc status=bad-reply")
+                        return
+                    }
                     let previousTime = self.previousTrafficSampleTime
                     let previousUp = self.previousTrafficUpload
                     let previousDown = self.previousTrafficDownload
-                    self.previousTrafficSampleTime = nil
-                    self.previousTrafficUpload = nil
-                    self.previousTrafficDownload = nil
-                    if response != nil{
-                        let traffic = String(decoding: response!, as: UTF8.self)
-                        let parts = traffic.split(separator: ",")
-                        if parts.count >= 2, let up = Int(parts[0]), let down = Int(parts[1]), up >= 0, down >= 0 {
-                            let now = self.trafficClock()
-                            let elapsed = previousTime.map { now > $0 ? now - $0 : 0 } ?? 0
-                            self.uploadSpeed = previousUp.map { up >= $0 ? Int(trafficBytesPerSecond(Int64(up - $0), elapsed: elapsed)) : 0 } ?? 0
-                            self.downloadSpeed = previousDown.map { down >= $0 ? Int(trafficBytesPerSecond(Int64(down - $0), elapsed: elapsed)) : 0 } ?? 0
-                            self.previousTrafficUpload = up
-                            self.previousTrafficDownload = down
-                            self.previousTrafficSampleTime = now
-                            self.totalUpload = up
-                            self.totalDownload = down
-                            if Date().timeIntervalSince(self.lastTrafficLogDate) >= 5 {
-                                self.lastTrafficLogDate = Date()
-                                pluginLog.info("Traffic stats up=\(up, privacy: .public) down=\(down, privacy: .public) upSpeed=\(self.uploadSpeed, privacy: .public) downSpeed=\(self.downloadSpeed, privacy: .public)")
-                            }
-                        }
+                    let now = self.trafficClock()
+                    let elapsed = previousTime.map { now > $0 ? now - $0 : 0 } ?? 0
+                    self.uploadSpeed = previousUp.map { up >= $0 ? Int(trafficBytesPerSecond(Int64(up - $0), elapsed: elapsed)) : 0 } ?? 0
+                    self.downloadSpeed = previousDown.map { down >= $0 ? Int(trafficBytesPerSecond(Int64(down - $0), elapsed: elapsed)) : 0 } ?? 0
+                    self.previousTrafficUpload = up
+                    self.previousTrafficDownload = down
+                    self.previousTrafficSampleTime = now
+                    self.totalUpload = up
+                    self.totalDownload = down
+                    if Date().timeIntervalSince(self.lastTrafficLogDate) >= 5 {
+                        self.lastTrafficLogDate = Date()
+                        pluginLog.info("Traffic stats up=\(up, privacy: .public) down=\(down, privacy: .public) upSpeed=\(self.uploadSpeed, privacy: .public) downSpeed=\(self.downloadSpeed, privacy: .public)")
                     }
                 }catch{
                     guard self.isCurrentTrafficPoll(manager, connectedDate: connectedDate, generation: generation) else { return }
-                    self.uploadSpeed = 0
-                    self.downloadSpeed = 0
-                    self.previousTrafficSampleTime = nil
-                    self.previousTrafficUpload = nil
-                    self.previousTrafficDownload = nil
-                    pluginLog.error("Error polling traffic: \(NativeLogPrivacy.operationError(error).localizedDescription, privacy: .public)")
+                    // Keep the last valid counters. One IPC timeout is not
+                    // evidence that packets stopped flowing through the tunnel.
+                    pluginLog.error("Traffic poll stage=provider-ipc status=failed reason=\(NativeLogPrivacy.operationError(error).localizedDescription, privacy: .public)")
                 }
             }
         })
@@ -859,6 +857,19 @@ public class FlutterVlessPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
         Task { result((try? await operation.value) ?? -1) }
     }
 
+    /// Redacted bridge metadata. Raw NSError text, URLs, tokens, UUIDs and
+    /// configuration bodies never cross the method channel.
+    private func vpnFailureDetails(_ error: Error, stage: String) -> [String: Any] {
+        let original = error as NSError
+        return [
+            "stage": stage,
+            "domain": original.domain,
+            "nativeCode": original.code,
+            "errorType": String(describing: Swift.type(of: error)),
+            "reason": NativeLogPrivacy.operationError(error).localizedDescription
+        ]
+    }
+
     private func startVless(call: FlutterMethodCall, result: @escaping FlutterResult,
                             tcpPortAvailable: @escaping (Int) -> Bool = LocalProxyAccessPolicy.isTCPPortAvailable,
                             captureEnvironment: () -> XrayEnvironmentSnapshot = XrayEnvironmentSnapshot.capture) {
@@ -878,9 +889,11 @@ public class FlutterVlessPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
                 try NativeRoutingSpec.requireRuntime(FLVlessCoreRoutingCapability())
             }
         } catch NativeRoutingSpecError.unsupportedRuntime {
-            result(FlutterError(code: "VPN_ROUTING_UNAVAILABLE", message: NativeRoutingSpecError.unsupportedRuntime.localizedDescription, details: ["stage": "capability"])); return
+            result(FlutterError(code: "VPN_ROUTING_UNAVAILABLE", message: NativeRoutingSpecError.unsupportedRuntime.localizedDescription,
+                details: vpnFailureDetails(NativeRoutingSpecError.unsupportedRuntime, stage: "capability"))); return
         } catch {
-            result(FlutterError(code: "INVALID_VPN_ROUTING", message: "Invalid VPN routing selection.", details: ["stage": "routing"])); return
+            result(FlutterError(code: "INVALID_VPN_ROUTING", message: "Invalid VPN routing selection.",
+                details: vpnFailureDetails(error, stage: "routing"))); return
         }
         let bypassArgument = arguments["bypass_subnets"]
         let bypassSubnets = bypassArgument as? [String]
@@ -916,18 +929,24 @@ public class FlutterVlessPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
                 try LocalProxyAccessPolicy.validateVPN(configData: effectiveConfigData, tcpPortAvailable: tcpPortAvailable, environmentSnapshot: environment)
                 preparedProxyConfig = nil
             }
-        } catch is NativeRoutingSpecError {
-            result(FlutterError(code: "INVALID_VPN_ROUTING", message: "Invalid VPN routing selection.", details: ["stage": "routing"])); return
-        } catch is XrayCertificatePaths.Failure {
-            result(FlutterError(code: "CERTIFICATE_ASSETS_ERROR", message: "Unable to prepare certificate file paths.", details: ["stage": "certificate-assets"])); return
+        } catch let error as NativeRoutingSpecError {
+            result(FlutterError(code: "INVALID_VPN_ROUTING", message: error.localizedDescription,
+                details: vpnFailureDetails(error, stage: "routing"))); return
+        } catch let error as XrayCertificatePaths.Failure {
+            result(FlutterError(code: "CERTIFICATE_ASSETS_ERROR", message: "Unable to prepare certificate file paths.",
+                details: vpnFailureDetails(error, stage: "certificate-assets"))); return
         } catch LocalProxyAccessError.portEnvironment(let index) {
+            let error = LocalProxyAccessError.portEnvironment(index)
+            var details = vpnFailureDetails(error, stage: "port-environment")
+            details["inboundIndex"] = index
             result(FlutterError(code: "PORT_ENVIRONMENT_ERROR",
-                message: LocalProxyAccessError.portEnvironment(index).localizedDescription,
-                details: ["stage": "port-environment", "inboundIndex": index]))
+                message: error.localizedDescription, details: details))
             return
         } catch {
+            pluginLog.error("VPN preparation failed stage=\(preparationStage, privacy: .public) code=\((error as NSError).code, privacy: .public)")
             result(FlutterError(code: "INCOMPATIBLE_LOCAL_PROXY",
-                message: "Unable to prepare the local adapter for this configuration.", details: ["stage": preparationStage]))
+                message: "Unable to prepare the local adapter for this configuration.",
+                details: vpnFailureDetails(error, stage: preparationStage)))
             return
         }
         let preparationChanges = Array(changes)
@@ -992,21 +1011,32 @@ public class FlutterVlessPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
                 result(FlutterError(code: "CORE_CONFIG_ERROR", message: error.localizedDescription, details: error.details))
                 self.refreshRuntimePolling(reason: "startVless-preflight-error")
             } catch {
-                pluginLog.error("Failed to start runtime: \(NativeLogPrivacy.operationError(error).localizedDescription, privacy: .public)")
-                result(FlutterError(code: error is TunnelSecretError ? "VPN_KEYCHAIN_ERROR" : (proxyOnly ? "PROXY_ONLY_ERROR" : "VPN_ERROR"),
-                    message: error is TunnelSecretError ? error.localizedDescription : NativeLogPrivacy.operationError(error).localizedDescription,
-                    details: ["stage": "start"]))
+                let stage = error is TunnelSecretError ? "keychain" : "start"
+                pluginLog.error("Failed to start runtime stage=\(stage, privacy: .public) code=\((error as NSError).code, privacy: .public)")
+                let code = error is TunnelSecretError ? "VPN_KEYCHAIN_ERROR" : (proxyOnly ? "PROXY_ONLY_ERROR" : "VPN_ERROR")
+                let message = NativeLogPrivacy.operationError(error).localizedDescription
+                result(FlutterError(code: code, message: message,
+                    details: vpnFailureDetails(error, stage: stage)))
                 self.refreshRuntimePolling(reason: "startVless-error")
             }
         }
     }
 
     private func requestPermission(result: @escaping FlutterResult) {
-        let operation = commands.submit { await self.packetTunnelManager?.testSaveAndLoadProfile() ?? false }
+        let operation = commands.submit { try await self.packetTunnelManager?.testSaveAndLoadProfile() ?? false }
         Task {
-            let isGranted = (try? await operation.value) ?? false
-            pluginLog.info("requestPermission result=\(isGranted, privacy: .public)")
-            result(isGranted)
+            do {
+                let isGranted = try await operation.value
+                pluginLog.info("requestPermission result=\(isGranted, privacy: .public)")
+                result(isGranted)
+            } catch {
+                // A failed preference save is not a user denial. Report the real
+                // entitlement/signing/Keychain failure with redacted metadata.
+                pluginLog.error("requestPermission failed code=\((error as NSError).code, privacy: .public)")
+                result(FlutterError(code: "VPN_PERMISSION_ERROR",
+                    message: NativeLogPrivacy.operationError(error).localizedDescription,
+                    details: vpnFailureDetails(error, stage: "permission")))
+            }
         }
     }
 
@@ -1512,10 +1542,16 @@ final class PacketTunnelManager: ObservableObject {
         }
         let session = manager
         let connectionDate = connectedDate
-        let response = try? await sendProviderMessage(data: Data("xray_runtime_state".utf8))
-        // Ignore replies from an earlier connection, even if its manager is reused.
-        guard session === manager, connectedDate == connectionDate, isCurrent() else { return }
-        forwardingReady = response == Data("ready".utf8) && status == .connected
+        do {
+            let response = try await sendProviderMessage(data: Data("xray_runtime_state".utf8))
+            // Ignore replies from an earlier connection, even if its manager is reused.
+            guard session === manager, connectedDate == connectionDate, isCurrent() else { return }
+            forwardingReady = response == Data("ready".utf8) && status == .connected
+        } catch {
+            guard session === manager, connectedDate == connectionDate, isCurrent() else { return }
+            pluginLog.error("Forwarding readiness stage=provider-ipc status=failed reason=\(NativeLogPrivacy.operationError(error).localizedDescription, privacy: .public)")
+            forwardingReady = false
+        }
     }
 
     @discardableResult
@@ -1556,13 +1592,13 @@ final class PacketTunnelManager: ObservableObject {
         }
     }
 
-    func testSaveAndLoadProfile() async -> Bool {
+    func testSaveAndLoadProfile() async throws -> Bool {
         do {
             try await saveToPreferences()
             return true
         } catch {
             pluginLog.error("Error during permission profile save: \(NativeLogPrivacy.operationError(error).localizedDescription, privacy: .public)")
-            return false
+            throw error
         }
     }
 

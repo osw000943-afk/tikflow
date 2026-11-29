@@ -59,6 +59,15 @@ restored on launch and is never silently switched.
 - A valid HTTPS certificate must cover the configured hostname and be issued by
   a publicly trusted CA. A self-signed or localhost-only certificate fails with
   a TLS error; do not bypass validation to work around it.
+- When re-signing the unsigned IPA, every provisioning profile used by Runner,
+  XrayTunnel and VlessControls must actually grant the entitlements declared in
+  their `.entitlements` files: `packet-tunnel-provider`,
+  `group.com.tikflow.app`, and (Runner + XrayTunnel)
+  `$(AppIdentifierPrefix)com.tikflow.app.shared`. A profile missing any of them
+  makes `saveToPreferences()` or `startVPNTunnel()` fail on device.
+- VPN diagnostics are stage-based and redacted. The Home screen displays the
+  failing stage/native code and offers a log sheet; nothing sensitive is
+  written to that log.
 
 ## 4. CI produces an unsigned IPA
 

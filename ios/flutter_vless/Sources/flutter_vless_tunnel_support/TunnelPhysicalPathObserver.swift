@@ -98,8 +98,16 @@ public final class TunnelPhysicalPathObserver: @unchecked Sendable {
                     if let current { continuation.resume(returning: current); return }
                     let timer = DispatchWorkItem { [weak self] in
                         guard let self, self.waiters[id] != nil else { return }
-                        if let onTimeout { onTimeout(self.timeoutEvidence()) }
-                        self.finish(id, result: .failure(Failure.unavailable))
+                        let evidence = self.timeoutEvidence()
+                        if let onTimeout { onTimeout(evidence) }
+                        // A selectable underlay can exist even when one scoped
+                        // monitor never reports. Use it instead of failing the
+                        // whole VPN start on an incomplete observation set.
+                        if let path = self.bestSelectablePath() {
+                            self.finish(id, result: .success(path))
+                        } else {
+                            self.finish(id, result: .failure(Failure.unavailable))
+                        }
                     }
                     waiters[id] = Waiter(continuation: continuation, timer: timer)
                     queue.asyncAfter(deadline: .now() + (deadline - ProcessInfo.processInfo.systemUptime), execute: timer)
@@ -133,20 +141,35 @@ public final class TunnelPhysicalPathObserver: @unchecked Sendable {
     }
 
     private func publish(force: Bool) {
-        guard !cancelled, let preferred,
-              paths.count == TunnelUnderlayPathSelection.Kind.allCases.count else { return }
+        guard !cancelled, !paths.isEmpty else { return }
         // Failure to identify our tunnel is unknown, not proof of no tunnel.
-        let choice = excludedIndexes().flatMap {
-            TunnelUnderlayPathSelection.selection(preferred: preferred, scoped: paths, excluding: $0)
+        // Waiting for all four scoped monitors is unsafe: a single monitor that
+        // never fires used to block every waiter even when Wi-Fi or cellular
+        // already had a satisfied, selectable interface.
+        guard let choice = bestSelectablePathChoice() else {
+            guard paths.count == TunnelUnderlayPathSelection.Kind.allCases.count,
+                  current != nil else { return }
+            current = nil
+            selectedKind = nil
+            change?(nil)
+            return
         }
-        let selected = choice?.path
+        let selected = choice.path
         let changed = selected != current
         current = selected
-        selectedKind = choice?.kind
-        if let selected {
-            for id in Array(waiters.keys) { finish(id, result: .success(selected)) }
-        }
+        selectedKind = choice.kind
+        for id in Array(waiters.keys) { finish(id, result: .success(selected)) }
         if changed || force { change?(selected) }
+    }
+
+    private func bestSelectablePath() -> TunnelEndpointPath? {
+        bestSelectablePathChoice()?.path
+    }
+
+    private func bestSelectablePathChoice() -> (kind: TunnelUnderlayPathSelection.Kind, path: TunnelEndpointPath)? {
+        guard let excluded = excludedIndexes() else { return nil }
+        return TunnelUnderlayPathSelection.selection(
+            preferred: preferred ?? [], scoped: paths, excluding: excluded)
     }
 
     private func excludedIndexes() -> Set<UInt32>? {

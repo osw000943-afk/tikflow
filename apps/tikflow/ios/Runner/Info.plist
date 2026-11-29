@@ -43,6 +43,8 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>FlutterVlessControlGroupIdentifier</key>
 	<string>group.com.tikflow.app</string>
+	<key>FlutterVlessControlKindIdentifier</key>
+	<string>com.tikflow.app.control</string>
 	<key>FlutterVlessControlProviderIdentifier</key>
 	<string>com.tikflow.app.XrayTunnel</string>
 	<key>FlutterVlessControlsConfigured</key>

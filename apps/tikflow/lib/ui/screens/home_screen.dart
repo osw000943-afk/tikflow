@@ -10,8 +10,10 @@ import '../../services/friend_service.dart';
 import '../../services/speed_monitor.dart';
 import '../../services/tunnel_metrics_service.dart';
 import '../../vpn/vless_engine.dart';
+import '../../vpn/vpn_diagnostics.dart';
 import '../../vpn/vpn_manager.dart';
 import '../widgets/metric_card.dart';
+import '../widgets/vpn_diagnostics_sheet.dart';
 import '../widgets/status_badge.dart';
 import '../widgets/tikflow_logo.dart';
 import 'account_screen.dart';
@@ -108,6 +110,10 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _openDiagnostics() {
+    showVpnDiagnosticsSheet(context, context.read<VpnDiagnostics>());
+  }
+
   Future<void> _openSpeedTest() async {
     final monitor = context.read<SpeedMonitor>();
     await showModalBottomSheet<void>(
@@ -154,6 +160,11 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         actions: [
           IconButton(
+            onPressed: _openDiagnostics,
+            icon: const Icon(Icons.bug_report_outlined),
+            tooltip: 'Nhật ký chẩn đoán VPN',
+          ),
+          IconButton(
             onPressed: _openAccount,
             icon: const Icon(Icons.account_circle_outlined),
             tooltip: 'Tài khoản',
@@ -185,7 +196,9 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: 12),
               _InlineError(
                 message: manager.error!,
+                detail: manager.errorDetail,
                 onDismiss: manager.clearError,
+                onShowDetails: _openDiagnostics,
               ),
             ],
             const SizedBox(height: 22),
@@ -680,12 +693,18 @@ class _SectionTitle extends StatelessWidget {
     );
   }
 }
-
 class _InlineError extends StatelessWidget {
-  const _InlineError({required this.message, required this.onDismiss});
+  const _InlineError({
+    required this.message,
+    required this.onDismiss,
+    this.detail,
+    required this.onShowDetails,
+  });
 
   final String message;
+  final String? detail;
   final VoidCallback onDismiss;
+  final VoidCallback onShowDetails;
 
   @override
   Widget build(BuildContext context) {
@@ -694,27 +713,55 @@ class _InlineError extends StatelessWidget {
       decoration: BoxDecoration(
         color: TikFlowColors.danger.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: TikFlowColors.danger.withValues(alpha: 0.4)),
+        border:
+            Border.all(color: TikFlowColors.danger.withValues(alpha: 0.4)),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.error_outline_rounded,
-              color: TikFlowColors.danger, size: 18),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              message,
-              style: const TextStyle(
-                color: TikFlowColors.danger,
-                fontSize: 13,
-                height: 1.4,
+          Row(
+            children: [
+              const Icon(Icons.error_outline_rounded,
+                  color: TikFlowColors.danger, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  message,
+                  style: const TextStyle(
+                    color: TikFlowColors.danger,
+                    fontSize: 13,
+                    height: 1.4,
+                  ),
+                ),
+              ),
+              IconButton(
+                onPressed: onDismiss,
+                icon: const Icon(Icons.close_rounded, size: 18),
+                visualDensity: VisualDensity.compact,
+              ),
+            ],
+          ),
+          if (detail != null) ...[
+            const SizedBox(height: 4),
+            Padding(
+              padding: const EdgeInsets.only(left: 26),
+              child: Text(
+                'Giai đoạn / mã lỗi: $detail',
+                style: const TextStyle(
+                  color: TikFlowColors.danger,
+                  fontSize: 11.5,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
               ),
             ),
-          ),
-          IconButton(
-            onPressed: onDismiss,
-            icon: const Icon(Icons.close_rounded, size: 18),
-            visualDensity: VisualDensity.compact,
+          ],
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: onShowDetails,
+              icon: const Icon(Icons.bug_report_outlined, size: 16),
+              label: const Text('Xem nhật ký chẩn đoán'),
+            ),
           ),
         ],
       ),

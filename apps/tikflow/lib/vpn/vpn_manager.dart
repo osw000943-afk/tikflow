@@ -7,6 +7,8 @@ import '../services/device_registration_service.dart';
 import '../services/tunnel_metrics_service.dart';
 import '../services/vpn_configuration_service.dart';
 import 'vless_engine.dart';
+import 'vpn_diagnostics.dart';
+import 'vpn_failure.dart';
 
 /// Orchestrates device registration, backend config fetch and the native tunnel.
 ///
@@ -21,8 +23,10 @@ class VpnManager extends ChangeNotifier {
     required this.deviceService,
     required this.metrics,
     VlessEngine? engine,
-  }) : engine = engine ?? VlessEngine() {
-    this.engine.addListener(_onEngineChanged);
+    VpnDiagnostics? diagnostics,
+  }) : diagnostics = diagnostics ?? VpnDiagnostics() {
+    engine = engine ?? VlessEngine(diagnostics: this.diagnostics);
+    engine.addListener(_onEngineChanged);
   }
 
   final ApiClient api;
@@ -30,21 +34,28 @@ class VpnManager extends ChangeNotifier {
   final VpnConfigurationService configService;
   final DeviceRegistrationService deviceService;
   final TunnelMetricsService metrics;
-  final VlessEngine engine;
+  late final VlessEngine engine;
+  final VpnDiagnostics diagnostics;
 
   bool _busy = false;
   String? _error;
+  String? _errorDetail;
+  VpnFailure? _lastFailure;
   DateTime? _connectedAt;
   bool _disposed = false;
 
   bool get busy => _busy;
   String? get error => _error;
+  String? get errorDetail => _errorDetail;
+  VpnFailure? get lastFailure => _lastFailure;
   DateTime? get connectedAt => _connectedAt;
   VpnPhase get phase => engine.phase;
 
   void clearError() {
-    if (_error == null) return;
+    if (_error == null && _errorDetail == null) return;
     _error = null;
+    _errorDetail = null;
+    _lastFailure = null;
     _notify();
   }
 
@@ -61,6 +72,8 @@ class VpnManager extends ChangeNotifier {
       metrics.stop();
     } else if (engine.phase == VpnPhase.error) {
       _error = engine.lastError;
+      _lastFailure = engine.lastFailure;
+      _errorDetail = _lastFailure?.detailLabel;
       metrics.stop();
     }
     _notify();
@@ -76,11 +89,15 @@ class VpnManager extends ChangeNotifier {
 
     _busy = true;
     _error = null;
+    _errorDetail = null;
+    _lastFailure = null;
+    diagnostics.add('config', 'begin');
     _notify();
 
     try {
       final deviceId = await deviceService.ensureRegistered();
       final prepared = await configService.prepare(deviceId: deviceId);
+      diagnostics.add('config', 'ready');
       await engine.connect(
         xrayConfig: prepared.xrayConfig,
         remark: prepared.remark,
@@ -88,9 +105,14 @@ class VpnManager extends ChangeNotifier {
       return true;
     } on ApiException catch (error) {
       _error = error.userMessage;
+      _errorDetail = 'config · ${error.code}';
+      diagnostics.error('config', 'failed', code: error.code);
       return false;
-    } catch (_) {
-      _error = 'Không thể kết nối VPN. Vui lòng thử lại.';
+    } catch (error) {
+      final failure = vpnFailure(error);
+      _error = failure.message;
+      _errorDetail = failure.detailLabel;
+      _lastFailure = failure;
       return false;
     } finally {
       _busy = false;
@@ -104,6 +126,11 @@ class VpnManager extends ChangeNotifier {
     _notify();
     try {
       await engine.disconnect();
+    } catch (error) {
+      final failure = vpnFailure(error);
+      _error = failure.message;
+      _errorDetail = failure.detailLabel;
+      diagnostics.error('stop', 'failed', code: failure.code);
     } finally {
       metrics.stop();
       _connectedAt = null;
@@ -114,6 +141,7 @@ class VpnManager extends ChangeNotifier {
 
   Future<bool> reconnect() async {
     if (_busy) return false;
+    diagnostics.add('termination', 'reconnect-requested');
     await disconnect();
     return connect();
   }
@@ -130,6 +158,9 @@ class VpnManager extends ChangeNotifier {
     deviceService.reset();
     _connectedAt = null;
     _error = null;
+    _errorDetail = null;
+    _lastFailure = null;
+    diagnostics.add('termination', 'teardown');
     _notify();
   }
 

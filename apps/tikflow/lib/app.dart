@@ -21,6 +21,7 @@ import 'services/tunnel_metrics_service.dart';
 import 'services/vpn_configuration_service.dart';
 import 'ui/auth_gate.dart';
 import 'vpn/vless_engine.dart';
+import 'vpn/vpn_diagnostics.dart';
 import 'vpn/vpn_manager.dart';
 
 class TikFlowApp extends StatelessWidget {
@@ -72,8 +73,11 @@ class TikFlowApp extends StatelessWidget {
         Provider<SpeedMonitor>(
           create: (ctx) => SpeedMonitor(api: ctx.read<ApiClient>()),
         ),
+        ChangeNotifierProvider<VpnDiagnostics>(
+          create: (_) => VpnDiagnostics(),
+        ),
         ChangeNotifierProvider<VlessEngine>(
-          create: (_) => VlessEngine(),
+          create: (ctx) => VlessEngine(diagnostics: ctx.read<VpnDiagnostics>()),
         ),
         Provider<VpnConfigurationService>(
           create: (ctx) => VpnConfigurationService(api: ctx.read<ApiClient>()),
@@ -98,6 +102,7 @@ class TikFlowApp extends StatelessWidget {
             deviceService: ctx.read<DeviceRegistrationService>(),
             metrics: ctx.read<TunnelMetricsService>(),
             engine: ctx.read<VlessEngine>(),
+            diagnostics: ctx.read<VpnDiagnostics>(),
           ),
         ),
       ],

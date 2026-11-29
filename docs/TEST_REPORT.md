@@ -211,3 +211,60 @@ build-time allowlist, the app refuses HTTP with `http_host_not_allowed` and asks
 for HTTPS (or a rebuild with that domain added to `NSExceptionDomains`) instead
 of enabling `NSAllowsArbitraryLoads`. HTTPS hostnames are unrestricted and keep
 full system certificate validation.
+
+## G. VPN connection failure diagnosis — 2026-11-29
+
+### Audit results
+
+Bundle identifiers, App Group, Keychain group and `NSExtensionPrincipalClass`
+match across Dart (`AppConfig`), Info.plists, entitlements and `project.pbxproj`
+(`com.tikflow.app`, `com.tikflow.app.XrayTunnel`, `group.com.tikflow.app`).
+The main app, tunnel provider and controls each declare the entitlements they
+use. The real failure surface is therefore runtime, not identifier wiring.
+
+Confirmed defects fixed:
+
+1. Native start/permission failures were collapsed to generic codes
+   (`VPN_ERROR`, `INCOMPATIBLE_LOCAL_PROXY`) and `requestPermission` returned
+   `false` for every error. A preference-save, Keychain or capability failure
+   was indistinguishable from a user denial and produced the generic
+   "Kiểm tra quyền VPN và mạng" message. The bridge now returns redacted
+   `stage`, `domain`, `nativeCode`, `errorType` and `reason` metadata; a failed
+   preference save is a `VPN_PERMISSION_ERROR` FlutterError, not `false`.
+2. `TunnelPhysicalPathObserver.publish()` required all four scoped
+   `NWPathMonitor` kinds before selecting any interface. One monitor that never
+   fired made `initialSnapshot` time out (5 s) and aborted `startTunnel` even
+   when Wi-Fi/cellular had a satisfied path. It now publishes the first
+   selectable path, uses the best available path on timeout, and the cold-start
+   budget is 8 s.
+3. Traffic polling gated on the derived UI readiness flag and zeroed counters
+   on any IPC error/no-reply, which displayed 0 B/s while NE had routes. It now
+   polls whenever NE status is `.connected`/`.reasserting`, keeps the last
+   valid counters on transient IPC failure, and logs the failed stage.
+4. A failed-start cleanup error replaced the original startup error, hiding the
+   real DNS/configuration cause. The original error is now preserved.
+5. Control Center reload used the upstream `dev.tfox.flutter-vless.control`
+   kind while the app registers `com.tikflow.app.control`. The kind is now read
+   from `FlutterVlessControlKindIdentifier` in Info.plist.
+6. Two stale `../../ios/...` paths in `Runner.xcodeproj` were corrected to
+   `../../../ios/...`.
+7. The app no longer requires the native routing bridge unconditionally. It
+   probes `getCoreCapabilities()` and only sends `VpnRoutingOptions` when the
+   loaded Core reports `vpnRouting`, avoiding a capability-only start failure
+   while keeping native routing on the shipped patched runtime.
+
+### Structured diagnostics
+
+`VpnDiagnostics` (bounded ring, 200 events) and `VpnFailure` carry stage, status,
+error code, native domain/code and a sanitized reason through the app, engine
+and UI. The Home screen shows the failing stage/code and a "Xem nhật ký chẩn
+đoán" sheet. No token, password, UUID, URL or raw config is logged.
+
+### Verification status
+
+Added `test/vpn_failure_test.dart`, `test/vpn_diagnostics_test.dart` and
+`test/vless_engine_test.dart` (fake platform: no native session is claimed).
+CI analyze/test/archive results are reported in the final delivery note.
+Real-device connect/disconnect/reconnect and unexpected-termination checks
+still require a signed iPhone with a profile granting NE, App Group and
+Keychain entitlements; they are not claimed in this workspace.
