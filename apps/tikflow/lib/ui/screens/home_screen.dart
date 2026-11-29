@@ -50,9 +50,9 @@ class _HomeScreenState extends State<HomeScreen> {
   void _onMetricsChanged() {
     if (!mounted) return;
     final status = _metrics?.status;
-    final engine = context.read<VpnManager>().engine;
+    final phase = context.read<VpnManager>().engine?.phase ?? VpnPhase.disconnected;
     if (status == null) return;
-    if (engine.phase == VpnPhase.connected && !status.accountReady) {
+    if (phase == VpnPhase.connected && !status.accountReady) {
       if (_accountBlockedHandled) return;
       _accountBlockedHandled = true;
       _showMessage('Tài khoản không còn được phép dùng VPN. Đã ngắt kết nối.');
@@ -71,10 +71,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _toggleConnection() async {
     final manager = context.read<VpnManager>();
-    final engine = manager.engine;
-    if (engine.phase == VpnPhase.connected ||
-        engine.phase == VpnPhase.connecting ||
-        engine.phase == VpnPhase.reconnecting) {
+    final phase = manager.engine?.phase ?? VpnPhase.disconnected;
+    if (phase == VpnPhase.connected ||
+        phase == VpnPhase.connecting ||
+        phase == VpnPhase.reconnecting) {
       await manager.disconnect();
       return;
     }
@@ -130,11 +130,12 @@ class _HomeScreenState extends State<HomeScreen> {
     final session = context.watch<SessionManager>();
     final manager = context.watch<VpnManager>();
     final engine = manager.engine;
+    final phase = engine?.phase ?? VpnPhase.disconnected;
     final metrics = context.watch<TunnelMetricsService>();
     final user = session.session?.user;
 
-    final deviceDown = engine.downloadBps;
-    final deviceUp = engine.uploadBps;
+    final deviceDown = engine?.downloadBps ?? 0;
+    final deviceUp = engine?.uploadBps ?? 0;
     final serverDown = metrics.live?.downBps ?? metrics.metrics?.downBps;
     final serverUp = metrics.live?.upBps ?? metrics.metrics?.upBps;
 
@@ -186,9 +187,9 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 18),
             _ConnectionCard(
-              phase: engine.phase,
+              phase: phase,
               busy: manager.busy,
-              durationSeconds: engine.durationSeconds,
+              durationSeconds: engine?.durationSeconds ?? 0,
               onToggle: _toggleConnection,
               onReconnect: _reconnect,
             ),

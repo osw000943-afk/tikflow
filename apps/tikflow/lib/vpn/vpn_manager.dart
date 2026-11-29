@@ -26,8 +26,11 @@ class VpnManager extends ChangeNotifier {
     VlessEngine? engine,
     VpnDiagnostics? diagnostics,
   }) : diagnostics = diagnostics ?? VpnDiagnostics() {
-    engine = engine ?? VlessEngine(diagnostics: this.diagnostics);
-    engine.addListener(_onEngineChanged);
+    // Initialize before any listener/UI can read `engine`. Keeping the field
+    // nullable removes the possibility of a LateInitializationError entirely.
+    final resolved = engine ?? VlessEngine(diagnostics: this.diagnostics);
+    this.engine = resolved;
+    resolved.addListener(_onEngineChanged);
   }
 
   final ApiClient api;
@@ -35,7 +38,7 @@ class VpnManager extends ChangeNotifier {
   final VpnConfigurationService configService;
   final DeviceRegistrationService deviceService;
   final TunnelMetricsService metrics;
-  late final VlessEngine engine;
+  VlessEngine? engine;
   final VpnDiagnostics diagnostics;
 
   bool _busy = false;
@@ -51,7 +54,7 @@ class VpnManager extends ChangeNotifier {
   VpnFailure? get lastFailure => _lastFailure;
   bool get needsVpnPermission => _lastFailure?.requiresVpnPermission ?? false;
   DateTime? get connectedAt => _connectedAt;
-  VpnPhase get phase => engine.phase;
+  VpnPhase get phase => engine?.phase ?? VpnPhase.disconnected;
 
   void clearError() {
     if (_error == null && _errorDetail == null) return;
@@ -66,15 +69,17 @@ class VpnManager extends ChangeNotifier {
   }
 
   void _onEngineChanged() {
-    if (engine.phase == VpnPhase.connected) {
+    final current = engine;
+    if (current == null) return;
+    if (current.phase == VpnPhase.connected) {
       _connectedAt ??= DateTime.now();
       metrics.start();
-    } else if (engine.phase == VpnPhase.disconnected) {
+    } else if (current.phase == VpnPhase.disconnected) {
       _connectedAt = null;
       metrics.stop();
-    } else if (engine.phase == VpnPhase.error) {
-      _error = engine.lastError;
-      _lastFailure = engine.lastFailure;
+    } else if (current.phase == VpnPhase.error) {
+      _error = current.lastError;
+      _lastFailure = current.lastFailure;
       _errorDetail = _lastFailure?.detailLabel;
       metrics.stop();
     }
@@ -83,9 +88,18 @@ class VpnManager extends ChangeNotifier {
 
   Future<bool> connect() async {
     if (_busy) return false;
-    if (engine.phase == VpnPhase.connected ||
-        engine.phase == VpnPhase.connecting ||
-        engine.phase == VpnPhase.reconnecting) {
+    final current = engine;
+    if (current == null) {
+      _error = 'VPN engine chưa được khởi tạo. Vui lòng thử lại.';
+      _errorDetail = 'init · engine-unavailable';
+      diagnostics.error('init', 'engine-unavailable');
+      TikFlowLog.vpnManager('connect aborted: engine is null');
+      _notify();
+      return false;
+    }
+    if (current.phase == VpnPhase.connected ||
+        current.phase == VpnPhase.connecting ||
+        current.phase == VpnPhase.reconnecting) {
       return false;
     }
 
@@ -102,7 +116,7 @@ class VpnManager extends ChangeNotifier {
       final prepared = await configService.prepare(deviceId: deviceId);
       diagnostics.add('config', 'ready');
       TikFlowLog.vpnManager('config ready; starting engine');
-      await engine.connect(
+      await current.connect(
         xrayConfig: prepared.xrayConfig,
         remark: prepared.remark,
       );
@@ -134,7 +148,7 @@ class VpnManager extends ChangeNotifier {
     TikFlowLog.vpnManager('disconnect begin');
     _notify();
     try {
-      await engine.disconnect();
+      await engine?.disconnect();
     } catch (error) {
       final failure = vpnFailure(error);
       _error = failure.message;
@@ -161,7 +175,7 @@ class VpnManager extends ChangeNotifier {
     metrics.stop();
     metrics.reset();
     try {
-      await engine.disconnect();
+      await engine?.disconnect();
     } catch (_) {
       // Best effort on logout.
     }
@@ -178,7 +192,9 @@ class VpnManager extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    engine.removeListener(_onEngineChanged);
+    final current = engine;
+    current?.removeListener(_onEngineChanged);
+    engine = null;
     super.dispose();
   }
 }
