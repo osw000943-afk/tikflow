@@ -1,10 +1,12 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:tikflow/networking/api_client.dart';
 import 'package:tikflow/networking/api_exception.dart';
+import 'package:tikflow/networking/server_config.dart';
 
 http.Response _json(Object body, int status) {
   return http.Response.bytes(
@@ -106,16 +108,103 @@ void main() {
     );
   });
 
-  test('refuses a non-HTTPS base URL without falling back', () async {
+  test('refuses HTTP until the user explicitly accepts the risk', () async {
     final client = ApiClient(
       httpClient: MockClient((_) async => _json({'ok': true}, 200)),
       baseUrl: 'http://vn-hn.cldcode.host:23952',
     );
     await expectLater(
-      client.health(),
+      client.login('friend1', 'pw'),
       throwsA(isA<ApiException>()
-          .having((e) => e.code, 'code', 'insecure_transport')),
+          .having((e) => e.code, 'code', 'insecure_transport')
+          .having((e) => e.isInsecureTransport, 'isInsecureTransport', isTrue)),
     );
+  });
+
+  test('HTTP works after explicit risk confirmation', () async {
+    final seen = <Uri>[];
+    final client = ApiClient(
+      httpClient: MockClient((request) async {
+        seen.add(request.url);
+        return _json({'ok': true, 'service': 'tiktunnel-control'}, 200);
+      }),
+      config: ServerConfig.parse('http://vn-hn.cldcode.host:23952')
+          .copyWith(httpRiskAccepted: true),
+    );
+
+    final health = await client.health();
+
+    expect(health['service'], 'tiktunnel-control');
+    expect(seen.single.scheme, 'http');
+    expect(seen.single.host, 'vn-hn.cldcode.host');
+  });
+
+  test('every module shares the configured base path', () async {
+    final paths = <String>[];
+    final client = ApiClient(
+      httpClient: MockClient((request) async {
+        paths.add(request.url.path);
+        if (request.url.path.endsWith('/login')) {
+          return _json({
+            'ok': true,
+            'access_token': 'a',
+            'refresh_token': 'r',
+            'role': 'friend',
+            'expires_in': 60,
+          }, 200);
+        }
+        if (request.url.path.endsWith('/live')) {
+          return _json({'ok': true, 'active': false}, 200);
+        }
+        if (request.url.path.endsWith('/ping')) {
+          return _json({'ok': true}, 200);
+        }
+        if (request.url.path.endsWith('/register')) {
+          return _json({'ok': true}, 200);
+        }
+        return _json({'ok': true, 'service': 'tiktunnel-control'}, 200);
+      }),
+      config: ServerConfig.parse('https://secure.example.com:8443/api/v1'),
+    );
+
+    await client.health();
+    await client.login('u', 'p');
+    await client.me();
+    await client.live();
+    await client.ping();
+    await client.registerDevice(
+      id: 'device-0001',
+      name: 'TikFlow iOS',
+      platform: 'ios',
+      kind: 'mobile',
+      agentHash: 'abc123',
+      clientVersion: '1.0.0',
+    );
+
+    expect(
+      paths,
+      [
+        '/api/v1/health',
+        '/api/v1/api/tikfl/login',
+        '/api/v1/api/auth/me',
+        '/api/v1/api/friend/live',
+        '/api/v1/api/net/ping',
+        '/api/v1/api/friend/devices/register',
+      ],
+    );
+  });
+
+  test('a TLS failure keeps the HTTPS configuration', () async {
+    final client = ApiClient(
+      httpClient: MockClient((_) async => throw HandshakeException('bad cert')),
+      config: ServerConfig.parse('https://secure.example.com:8443'),
+    );
+
+    await expectLater(
+      client.health(),
+      throwsA(isA<ApiException>().having((e) => e.code, 'code', 'tls_failure')),
+    );
+    expect(client.config.isHttps, isTrue);
   });
 
   test('distinguishes DNS, TCP and TLS failures', () async {

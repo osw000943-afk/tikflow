@@ -6,9 +6,11 @@ import '../../core/app_config.dart';
 import '../../core/formatters.dart';
 import '../../core/theme.dart';
 import '../../models/metrics_models.dart';
+import '../../networking/server_settings_controller.dart';
 import '../../services/friend_service.dart';
 import '../../vpn/vpn_manager.dart';
 import '../widgets/metric_card.dart';
+import 'server_settings_screen.dart';
 
 class AccountScreen extends StatefulWidget {
   const AccountScreen({super.key});
@@ -50,6 +52,12 @@ class _AccountScreenState extends State<AccountScreen> {
     }
   }
 
+  void _openServerSettings() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const ServerSettingsScreen()),
+    );
+  }
+
   Future<void> _logout() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -87,6 +95,7 @@ class _AccountScreenState extends State<AccountScreen> {
   @override
   Widget build(BuildContext context) {
     final user = context.watch<SessionManager>().session?.user;
+    final settings = context.watch<ServerSettingsController>();
     final account = _account;
 
     return Scaffold(
@@ -96,6 +105,13 @@ class _AccountScreenState extends State<AccountScreen> {
           onPressed: () => Navigator.of(context).maybePop(),
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
         ),
+        actions: [
+          IconButton(
+            onPressed: _openServerSettings,
+            icon: const Icon(Icons.settings_outlined),
+            tooltip: 'Cấu hình máy chủ',
+          ),
+        ],
       ),
       body: RefreshIndicator(
         onRefresh: _load,
@@ -167,7 +183,8 @@ class _AccountScreenState extends State<AccountScreen> {
                   ('Kết nối gần nhất',
                       formatTimestamp(account?.lastConnection)),
                   ('Phiên bản', AppConfig.clientVersion),
-                  ('API', AppConfig.apiBase.host),
+                  ('Giao thức', settings.protocolLabel),
+                  ('API', settings.baseUrl),
                 ],
               ),
               const SizedBox(height: 24),

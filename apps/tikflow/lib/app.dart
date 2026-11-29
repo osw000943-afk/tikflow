@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
@@ -7,6 +9,10 @@ import 'auth/token_store.dart';
 import 'core/app_config.dart';
 import 'core/theme.dart';
 import 'networking/api_client.dart';
+import 'networking/server_config.dart';
+import 'networking/server_config_store.dart';
+import 'networking/server_settings_controller.dart';
+import 'networking/websocket_client.dart';
 import 'services/device_registration_service.dart';
 import 'services/friend_service.dart';
 import 'services/server_status_service.dart';
@@ -18,15 +24,37 @@ import 'vpn/vless_engine.dart';
 import 'vpn/vpn_manager.dart';
 
 class TikFlowApp extends StatelessWidget {
-  const TikFlowApp({super.key});
+  const TikFlowApp({
+    super.key,
+    this.initialServerConfig,
+    this.serverConfigStore,
+  });
+
+  final ServerConfig? initialServerConfig;
+  final ServerConfigStore? serverConfigStore;
 
   @override
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
+        Provider<ServerConfigStore>(
+          create: (_) => serverConfigStore ?? SecureServerConfigStore(),
+        ),
         Provider<ApiClient>(
-          create: (_) => ApiClient(),
+          create: (_) => ApiClient(config: initialServerConfig),
           dispose: (_, client) => client.close(),
+        ),
+        Provider<WebSocketClient>(
+          create: (_) => WebSocketClient(config: initialServerConfig),
+          dispose: (_, client) => unawaited(client.close()),
+        ),
+        ChangeNotifierProvider<ServerSettingsController>(
+          create: (ctx) => ServerSettingsController(
+            store: ctx.read<ServerConfigStore>(),
+            api: ctx.read<ApiClient>(),
+            webSocket: ctx.read<WebSocketClient>(),
+            initialConfig: initialServerConfig,
+          ),
         ),
         Provider<TokenStore>(create: (_) => SecureTokenStore()),
         ChangeNotifierProvider<SessionManager>(

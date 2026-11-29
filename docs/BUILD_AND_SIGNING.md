@@ -38,17 +38,27 @@ example. Do not replace it with a sing-box profile.
 
 ## 3. TLS / ATS policy
 
-The only supported API base is `https://vn-hn.cldcode.host:23952`.
+The compiled default API base is `https://vn-hn.cldcode.host:23952`. The user
+can change scheme, hostname, port and base path in the app; the saved choice is
+restored on launch and is never silently switched.
 
-- `Info.plist` contains **no** ATS exceptions; default ATS TLS requirements
-  apply to the whole app.
-- `TIKFLOW_API_BASE_URL` overrides are accepted only when the scheme is `https`.
-  HTTP is rejected before any request is sent and there is no HTTP fallback.
-- There is no insecure build flag. Certificate validation uses the iOS system
-  trust store and is never disabled or replaced with a trust-all policy.
-- The server must present a certificate valid for `vn-hn.cldcode.host` issued
-  by a publicly trusted CA. A self-signed or localhost-only certificate fails
-  with a TLS error; do not bypass validation to work around it.
+- Both `http://` and `https://` are accepted by `TIKFLOW_API_BASE_URL`.
+- HTTPS always uses the iOS system trust store. Certificate validation is never
+  disabled or replaced with a trust-all policy, and a TLS failure never
+  downgrades the connection to HTTP.
+- `Info.plist` keeps `NSAllowsArbitraryLoads` off. It declares a domain-scoped
+  exception for `vn-hn.cldcode.host` with
+  `NSExceptionAllowsInsecureHTTPLoads=true` and a TLS 1.2 minimum. ATS
+  exceptions are baked into the bundle at build time, so plain HTTP only works
+  for hosts listed in `NSExceptionDomains` (mirrored by
+  `TIKFLOW_ATS_HTTP_DOMAINS` in Dart). A different HTTP hostname is rejected
+  with `http_host_not_allowed`; use HTTPS or add the domain before building.
+- HTTP additionally requires the user to acknowledge the risk in the settings
+  screen. It is unencrypted: do not use it on public networks or with sensitive
+  credentials unless there is no other option.
+- A valid HTTPS certificate must cover the configured hostname and be issued by
+  a publicly trusted CA. A self-signed or localhost-only certificate fails with
+  a TLS error; do not bypass validation to work around it.
 
 ## 4. CI produces an unsigned IPA
 

@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
@@ -9,6 +8,8 @@ import '../models/auth_models.dart';
 import '../models/metrics_models.dart';
 import '../models/vpn_models.dart';
 import 'api_exception.dart';
+import 'network_errors.dart';
+import 'server_config.dart';
 
 /// Thin, typed HTTP client for the TikTunnel control API.
 ///
@@ -20,13 +21,30 @@ class ApiClient {
   ApiClient({
     http.Client? httpClient,
     String? baseUrl,
+    ServerConfig? config,
   })  : _httpClient = httpClient ?? http.Client(),
-        _baseUrl = baseUrl ?? AppConfig.apiBaseUrl;
+        _config = config ??
+            (baseUrl == null ? ServerConfig.defaults : ServerConfig.parse(baseUrl));
 
   final http.Client _httpClient;
-  final String _baseUrl;
+  ServerConfig _config;
 
-  String? accessToken;
+  /// The single base URL shared by every API module. The settings controller
+  /// re-points all requests through this property without recreating services.
+  ServerConfig get config => _config;
+  set config(ServerConfig value) => _config = value;
+
+  String? _accessToken;
+
+  String? get accessToken => _accessToken;
+  set accessToken(String? value) {
+    _accessToken = value;
+    onTokenChanged?.call(value);
+  }
+
+  /// Notified whenever the bearer token changes, so the WebSocket client can
+  /// authenticate with the same rotated token.
+  void Function(String? token)? onTokenChanged;
 
   /// Invoked on a `401` for an authenticated request. Must return `true` when
   /// new tokens were stored (the client then retries once).
@@ -34,41 +52,22 @@ class ApiClient {
 
   void close() => _httpClient.close();
 
-  Uri _uri(String path, [Map<String, String>? query]) {
-    final base = Uri.parse(_baseUrl);
-    return base.replace(
-      path: path,
-      queryParameters: (query == null || query.isEmpty) ? null : query,
-    );
-  }
+  Uri _uri(String path, [Map<String, String>? query]) =>
+      _config.uri(path, query);
 
+  /// HTTPS is always used with full system certificate validation. HTTP is
+  /// permitted only after explicit user confirmation and only for a hostname
+  /// that has a matching ATS exception baked into the app bundle. A TLS error
+  /// never triggers a scheme downgrade.
   void _assertTransportAllowed() {
-    if (Uri.parse(_baseUrl).scheme != 'https') {
-      throw const ApiException(code: 'insecure_transport');
+    if (_config.isHttp) {
+      if (!_config.httpRiskAccepted) {
+        throw const ApiException(code: 'insecure_transport');
+      }
+      if (!_config.isAtsHttpHostAllowed(AppConfig.atsHttpDomains)) {
+        throw const ApiException(code: 'http_host_not_allowed');
+      }
     }
-  }
-
-  ApiException _classifyNetworkFailure(Object error) {
-    final text = error.toString().toLowerCase();
-    if (error is HandshakeException ||
-        text.contains('handshake') ||
-        text.contains('certificate') ||
-        text.contains('ssl') ||
-        text.contains('tls')) {
-      return const ApiException(code: 'tls_failure');
-    }
-    if (text.contains('failed host lookup') ||
-        text.contains('name or service not known') ||
-        text.contains('no such host')) {
-      return const ApiException(code: 'dns_failure');
-    }
-    if (error is SocketException ||
-        text.contains('connection refused') ||
-        text.contains('network is unreachable') ||
-        text.contains('connection reset')) {
-      return const ApiException(code: 'connection_failed');
-    }
-    return const ApiException(code: 'network_error');
   }
 
   Future<Map<String, dynamic>> _request(
@@ -100,15 +99,9 @@ class ApiClient {
       response = await http.Response.fromStream(streamed)
           .timeout(AppConfig.requestTimeout);
     } on TimeoutException {
-      throw const ApiException(code: 'timeout');
-    } on HandshakeException {
-      throw const ApiException(code: 'tls_failure');
-    } on SocketException catch (error) {
-      throw _classifyNetworkFailure(error);
-    } on http.ClientException catch (error) {
-      throw _classifyNetworkFailure(error);
+      throw classifyTimeout();
     } catch (error) {
-      throw _classifyNetworkFailure(error);
+      throw classifyNetworkFailure(error);
     }
 
     if (response.statusCode == 401 && auth && allowRefresh) {

@@ -128,3 +128,86 @@ cd ios && pod install --repo-update
 # Verify metrics: curl -H "Authorization: Bearer <token>" \
 #   http://vn-hn.cldcode.host:23952/api/vpn/metrics
 ```
+
+## F. Dual HTTP/HTTPS upgrade — 2026-11-29
+
+### Files changed
+
+- `apps/tikflow/lib/core/app_config.dart` — default URL plus build-time ATS
+  domain list; no HTTPS-only restriction.
+- `apps/tikflow/lib/networking/server_config.dart` (new) — validated URL model
+  (scheme/host/port/base path), `ws`/`wss` derivation, shared REST URI builder.
+- `apps/tikflow/lib/networking/server_config_store.dart` (new) — Keychain
+  persistence plus in-memory store for tests.
+- `apps/tikflow/lib/networking/server_settings_controller.dart` (new) — applies
+  and persists one config to REST and WebSocket clients; validates ATS host and
+  explicit HTTP risk acceptance; reports endpoint changes requiring re-login.
+- `apps/tikflow/lib/networking/network_errors.dart` (new) — shared, redacted
+  network error classification.
+- `apps/tikflow/lib/networking/websocket_client.dart` (new) — injectable socket
+  boundary, derived scheme, bearer auth, heartbeat, bounded reconnect, timeout.
+- `apps/tikflow/lib/networking/api_client.dart` — per-request shared config,
+  HTTP only after confirmation, no scheme downgrade on TLS error, token-change
+  callback for the WebSocket client.
+- `apps/tikflow/lib/networking/api_exception.dart` — new `invalid_server_url`
+  and `http_host_not_allowed` messages; HTTP message now asks for confirmation.
+- `apps/tikflow/lib/main.dart`, `lib/app.dart` — load saved config before
+  `runApp`, provide config/controller/WebSocket singletons.
+- `apps/tikflow/lib/ui/screens/server_settings_screen.dart` (new) — HTTP/HTTPS,
+  hostname, port, base path, live URL preview, risk checkbox + dialog.
+- `apps/tikflow/lib/ui/screens/login_screen.dart`, `account_screen.dart` —
+  settings entry points, active protocol display and HTTP warning.
+- `apps/tikflow/ios/Runner/Info.plist` — domain-scoped ATS exception for
+  `vn-hn.cldcode.host`, `NSAllowsArbitraryLoads=false`, TLS 1.2 minimum.
+- `.github/workflows/ios-release.yml` — CI verifies the ATS keys and release
+  notes no longer claim HTTPS-only.
+- `apps/tikflow/README.md`, this report — behavior and limitations.
+
+### Fixed issues
+
+- HTTP base URLs were rejected with `insecure_transport` before any request.
+- HTTPS was hardcoded in `AppConfig` and `ApiClient`; every module now reads the
+  same runtime config (login, auth/refresh, registration, friend API, metrics,
+  health, ping, upload/download, WebSocket, VPN management).
+- No WebSocket client existed; the new one derives `ws`/`wss` from the same
+  config instead of forcing WSS.
+- Login screen hard-coded "HTTPS" status text and the account screen showed only
+  the host from the compile-time URL.
+- No ATS entry existed for plain HTTP, and there was no explicit risk consent.
+- Rotated tokens were not propagated to any WebSocket authentication.
+
+### Verification status
+
+This workspace currently has no Flutter, Dart, Xcode or iOS device (unlike the
+historical run in section A), so `flutter analyze`, `flutter test`, the IPA
+archive and Debug/Release device runs could not be executed here. The
+following unit tests were added for the CI/macOS runner:
+
+- `apps/tikflow/test/server_config_test.dart` — both schemes, host/port/base
+  path, URL rejection, `ws`/`wss`, ATS host scoping, persistence shape.
+- `apps/tikflow/test/server_settings_controller_test.dart` — saved HTTP stays
+  HTTP, apply/persist, risk consent, ATS host rejection, re-login signal, token
+  sync, TLS failure without downgrade.
+- `apps/tikflow/test/websocket_client_test.dart` — `ws`/`wss`, auth header,
+  heartbeat, message forwarding, handshake timeout, reconnect/backoff and
+  close.
+- `apps/tikflow/test/ats_configuration_test.dart` — Info.plist keeps global
+  arbitrary loads off and contains the domain-scoped exception.
+- `apps/tikflow/test/api_client_test.dart` — HTTP after consent, TLS failure,
+  and all modules sharing one base path.
+
+Live backend cases 1–8 in the request require a controllable HTTP/HTTPS server
+and a signed iPhone; they are not claimed here. The historical probe in
+section 0 still applies: the shipped host has an invalid HTTPS certificate and
+returned no plain HTTP reply, so real HTTP/HTTPS handshakes remain blocked by
+the backend until its certificate is fixed. Certificate validation was not
+weakened to make them pass.
+
+### ATS limitation
+
+iOS reads ATS exceptions from `Info.plist` when the app is built; it cannot add
+an exception domain at runtime. For a user-supplied HTTP hostname outside the
+build-time allowlist, the app refuses HTTP with `http_host_not_allowed` and asks
+for HTTPS (or a rebuild with that domain added to `NSExceptionDomains`) instead
+of enabling `NSAllowsArbitraryLoads`. HTTPS hostnames are unrestricted and keep
+full system certificate validation.

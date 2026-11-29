@@ -19,6 +19,8 @@ class ApiException implements Exception {
   bool get isConnectionFailure => code == 'connection_failed';
   bool get isTlsFailure => code == 'tls_failure';
   bool get isInsecureTransport => code == 'insecure_transport';
+  bool get isInvalidServerUrl => code == 'invalid_server_url';
+  bool get isHttpHostNotAllowed => code == 'http_host_not_allowed';
 
   String get userMessage {
     switch (code) {
@@ -56,7 +58,14 @@ class ApiException implements Exception {
       case 'timeout':
         return 'Máy chủ phản hồi quá lâu (timeout). Vui lòng thử lại.';
       case 'insecure_transport':
-        return 'API chỉ cho phép HTTPS. Ứng dụng không tự động dùng lại HTTP.';
+        return 'Kết nối HTTP chưa được xác nhận rủi ro. Vui lòng bật HTTP '
+            'trong cài đặt máy chủ và xác nhận cảnh báo trước khi dùng.';
+      case 'invalid_server_url':
+        return 'Địa chỉ API không hợp lệ. Nhập http://hostname:port hoặc '
+            'https://hostname:port (có thể kèm base path).';
+      case 'http_host_not_allowed':
+        return 'iOS ATS không cho phép HTTP với hostname này. Hãy dùng HTTPS '
+            'hoặc thêm domain vào NSExceptionDomains trong Info.plist khi build.';
       case 'invalid_json':
         return 'Máy chủ phản hồi dữ liệu không phải JSON hợp lệ.';
       case 'invalid_response':

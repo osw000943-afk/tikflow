@@ -1,8 +1,10 @@
 # TikFlow — private iOS VPN client
 
 TikFlow is an iOS-only VPN client for **internal accounts only**. It is derived
-from the `flutter_vless` Xray/V2Ray Flutter plugin and talks to the existing
-TikTunnel control backend at `https://vn-hn.cldcode.host:23952` (HTTPS only).
+from the `flutter_vless` Xray/V2Ray Flutter plugin and talks to the TikTunnel
+control backend over HTTP or HTTPS. The compiled default is
+`https://vn-hn.cldcode.host:23952`; the protocol, hostname, port and base path
+can be changed and saved in the app's server settings.
 
 The upstream engine, network extension, Xray runtime and all copyright / MIT
 license notices are preserved. This app is not affiliated with, maintained by,
@@ -17,6 +19,8 @@ Allowed:
 - Device registration before connect (stable opaque device id, not the VPN UUID).
 - Backend-issued VLESS URI → Xray config → iOS Network Extension full tunnel.
 - Real server metrics, device-side traffic counters, API RTT and tunnel latency.
+- Server settings for HTTP/HTTPS, hostname, port and base path, persisted across
+  restarts. WebSocket automatically uses `ws` for HTTP and `wss` for HTTPS.
 
 Explicitly not implemented:
 
@@ -64,20 +68,30 @@ flutter test
 flutter run -d <device-id>
 ```
 
-Debug and release builds use the same HTTPS base URL. There is no insecure
-build flag and no HTTP fallback:
+Both `http://` and `https://` are accepted for `TIKFLOW_API_BASE_URL`:
 
 ```bash
 flutter build ios --release \
   --dart-define=TIKFLOW_CLIENT_VERSION=1.0.0 \
+  --dart-define=TIKFLOW_API_BASE_URL=https://vn-hn.cldcode.host:23952 \
   --build-name=1.0.0 --build-number=42
 ```
 
-A `TIKFLOW_API_BASE_URL` override is accepted only with an `https` scheme.
-TLS is validated by iOS; certificate validation is never disabled. The server
-must serve a publicly trusted certificate for `vn-hn.cldcode.host`.
-See `docs/BUILD_AND_SIGNING.md` and `docs/TEST_REPORT.md` for the current
-certificate status.
+TLS is validated by iOS at all times: certificate validation is never disabled,
+and a TLS error never causes a downgrade to HTTP.
+
+### HTTP and iOS App Transport Security
+
+ATS exceptions are read by iOS from the bundled `Info.plist` at build time and
+cannot be added by the app at runtime. Therefore plain HTTP is only allowed for
+hosts listed in `NSExceptionDomains` in `ios/Runner/Info.plist`; the same list
+is mirrored by `TIKFLOW_ATS_HTTP_DOMAINS` in Dart and must be kept in sync.
+`NSAllowsArbitraryLoads` stays off. For any other hostname, use HTTPS.
+
+Using HTTP additionally requires the user to tick a risk acknowledgement and
+confirm a dialog before saving. Saved settings are restored verbatim and the
+app never changes the scheme on its own. Changing the endpoint logs the user
+out so tokens from the old server are not sent to the new one.
 
 ## CI / Release
 
@@ -107,6 +121,10 @@ re-sign the unsigned IPA with your own certificate and provisioning profiles.
   registration are enforced before the tunnel starts.
 - "Connected" is only emitted from native packet-tunnel status events, never
   from the button press.
+- All REST modules, login/refresh, device registration, friend API, traffic
+  statistics, health check, ping, upload/download, WebSocket and VPN management
+  share one runtime [ServerConfig]; response bodies, tokens and passwords are
+  never logged.
 
 ## License
 

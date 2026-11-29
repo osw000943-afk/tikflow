@@ -3,8 +3,10 @@ import 'package:provider/provider.dart';
 
 import '../../auth/session_manager.dart';
 import '../../core/theme.dart';
+import '../../networking/server_settings_controller.dart';
 import '../../services/server_status_service.dart';
 import '../widgets/tikflow_logo.dart';
+import 'server_settings_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -45,10 +47,17 @@ class _LoginScreenState extends State<LoginScreen> {
         );
   }
 
+  void _openServerSettings() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const ServerSettingsScreen()),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = context.watch<SessionManager>();
     final server = context.watch<ServerStatusService>();
+    final settings = context.watch<ServerSettingsController>();
 
     return Scaffold(
       body: Container(
@@ -96,9 +105,19 @@ class _LoginScreenState extends State<LoginScreen> {
                         checking: server.checking,
                         health: server.health,
                         error: server.error,
+                        protocolLabel: settings.protocolLabel,
+                        isHttp: settings.isHttp,
                         onRefresh: server.check,
                       ),
-                      const SizedBox(height: 16),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          onPressed: _openServerSettings,
+                          icon: const Icon(Icons.settings_outlined, size: 18),
+                          label: const Text('Cấu hình máy chủ'),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
                       TextFormField(
                         controller: _username,
                         autofillHints: const [AutofillHints.username],
@@ -190,12 +209,16 @@ class _ServerStatusRow extends StatelessWidget {
     required this.checking,
     required this.health,
     required this.error,
+    required this.protocolLabel,
+    required this.isHttp,
     required this.onRefresh,
   });
 
   final bool checking;
   final BackendHealth? health;
   final String? error;
+  final String protocolLabel;
+  final bool isHttp;
   final Future<void> Function() onRefresh;
 
   @override
@@ -205,9 +228,9 @@ class _ServerStatusRow extends StatelessWidget {
         ? TikFlowColors.primary
         : (error == null ? TikFlowColors.textSecondary : TikFlowColors.danger);
     final label = checking
-        ? 'Đang kiểm tra máy chủ qua HTTPS…'
+        ? 'Đang kiểm tra máy chủ qua $protocolLabel…'
         : online
-            ? 'HTTPS hợp lệ · ${health?.latencyMs ?? '—'} ms'
+            ? '$protocolLabel hợp lệ · ${health?.latencyMs ?? '—'} ms'
             : (error ?? 'Chưa kiểm tra máy chủ');
 
     return Container(
@@ -217,38 +240,55 @@ class _ServerStatusRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: TikFlowColors.outline),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (checking)
-            const SizedBox(
-              height: 14,
-              width: 14,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          else
-            Container(
-              width: 9,
-              height: 9,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-            ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(color: color, fontSize: 12.5),
-            ),
+          Row(
+            children: [
+              if (checking)
+                const SizedBox(
+                  height: 14,
+                  width: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else
+                Container(
+                  width: 9,
+                  height: 9,
+                  decoration:
+                      BoxDecoration(color: color, shape: BoxShape.circle),
+                ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(color: color, fontSize: 12.5),
+                ),
+              ),
+              if (!checking && error != null)
+                TextButton(
+                  onPressed: onRefresh,
+                  child: const Text('Thử lại'),
+                ),
+              IconButton(
+                onPressed: checking ? null : onRefresh,
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Kiểm tra lại',
+              ),
+            ],
           ),
-          if (!checking && error != null)
-            TextButton(
-              onPressed: onRefresh,
-              child: const Text('Thử lại'),
+          if (isHttp)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text(
+                'Cảnh báo: HTTP không mã hóa; dữ liệu có thể bị nghe lén.',
+                style: TextStyle(
+                  color: TikFlowColors.danger,
+                  fontSize: 11.5,
+                ),
+              ),
             ),
-          IconButton(
-            onPressed: checking ? null : onRefresh,
-            icon: const Icon(Icons.refresh_rounded, size: 18),
-            visualDensity: VisualDensity.compact,
-            tooltip: 'Kiểm tra lại',
-          ),
         ],
       ),
     );

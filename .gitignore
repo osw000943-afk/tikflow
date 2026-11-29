@@ -10,6 +10,7 @@
 .svn/
 migrate_working_dir/
 artifacts/
+/certs/
 /doc/security-backlog/
 # Local article drafts, images, examples, reviews and reading previews.
 /doc/editorial/

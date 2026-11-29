@@ -63,6 +63,9 @@ jobs:
             exit 1
           fi
           plutil -lint "$APP_DIR/ios/Runner/Info.plist"
+          test "$(plutil -extract NSAppTransportSecurity.NSAllowsArbitraryLoads raw -o - "$APP_DIR/ios/Runner/Info.plist")" = "false"
+          plutil -extract NSAppTransportSecurity.NSExceptionDomains json -o - "$APP_DIR/ios/Runner/Info.plist" | grep -q 'vn-hn.cldcode.host'
+          plutil -extract NSAppTransportSecurity.NSExceptionDomains json -o - "$APP_DIR/ios/Runner/Info.plist" | grep -q 'NSExceptionAllowsInsecureHTTPLoads'
           plutil -lint "$APP_DIR/ios/XrayTunnel/Info.plist"
           plutil -lint "$APP_DIR/ios/Runner/Runner.entitlements"
           plutil -lint "$APP_DIR/ios/XrayTunnel/XrayTunnel.entitlements"
@@ -205,11 +208,14 @@ jobs:
             fi
             echo
             echo "### Security note"
-            echo "The control API is HTTPS-only (\`https://vn-hn.cldcode.host:23952\`)."
-            echo "No HTTP default, no fallback and no insecure build flag are supported."
+            echo "The control API supports HTTP and HTTPS. The compiled default is"
+            echo "\`https://vn-hn.cldcode.host:23952\` and the saved user setting wins."
+            echo "Plain HTTP requires explicit risk confirmation and a domain-scoped"
+            echo "ATS exception in Info.plist; NSAllowsArbitraryLoads stays off."
             echo "TLS is validated by the iOS system trust store; certificate validation"
-            echo "is never bypassed. dSYM and xcarchive are retained only as private"
-            echo "Actions artifacts for debugging, never as public release assets."
+            echo "is never bypassed and TLS failures never downgrade to HTTP."
+            echo "dSYM and xcarchive are retained only as private Actions artifacts for"
+            echo "debugging, never as public release assets."
           } > release-notes.md
 
       - name: Upload debug artifacts
