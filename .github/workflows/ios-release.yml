@@ -26,6 +26,7 @@ jobs:
     name: Analyze, test, archive and package unsigned IPA
     runs-on: macos-15
     timeout-minutes: 90
+    if: ${{ !contains(github.event.head_commit.message, '[skip ci]') }}
 
     steps:
       - name: Checkout
@@ -119,7 +120,7 @@ jobs:
             archive
           ditto -c -k --sequesterRsrc --keepParent \
             ../build/Runner.xcarchive \
-            ../build/Runner-unsigned-${BUILD_NUMBER}.xcarchive.zip
+            ../build/Runner-debug-${BUILD_NUMBER}.xcarchive.zip
 
       - name: Package unsigned IPA
         working-directory: ${{ env.APP_DIR }}/build
@@ -136,6 +137,33 @@ jobs:
           rm -rf Payload
           test -s "TikFlow-unsigned-${BUILD_NUMBER}.ipa"
 
+      - name: Verify IPA before publishing
+        working-directory: ${{ env.APP_DIR }}/build
+        run: |
+          set -euo pipefail
+          IPA="TikFlow-unsigned-${BUILD_NUMBER}.ipa"
+          test -s "$IPA"
+          rm -rf ipa-check
+          mkdir ipa-check
+          unzip -q "$IPA" -d ipa-check
+          APP="ipa-check/Payload/Runner.app"
+          test -f "$APP/Info.plist"
+          test -f "$APP/Runner"
+          test -f "$APP/PlugIns/XrayTunnel.appex/Info.plist"
+          test -f "$APP/PlugIns/XrayTunnel.appex/XrayTunnel"
+          test "$(plutil -extract CFBundleIdentifier raw -o - "$APP/Info.plist")" = "com.tikflow.app"
+          test "$(plutil -extract CFBundleShortVersionString raw -o - "$APP/Info.plist")" = "$APP_VERSION"
+          test "$(plutil -extract CFBundleVersion raw -o - "$APP/Info.plist")" = "$BUILD_NUMBER"
+          test "$(plutil -extract CFBundleIdentifier raw -o - "$APP/PlugIns/XrayTunnel.appex/Info.plist")" = "com.tikflow.app.XrayTunnel"
+          lipo -info "$APP/Runner" | grep -q 'arm64'
+          lipo -info "$APP/PlugIns/XrayTunnel.appex/XrayTunnel" | grep -q 'arm64'
+          if [ -d "$APP/_CodeSignature" ]; then
+            codesign --verify --deep --strict "$APP"
+          else
+            echo "IPA is unsigned; local re-signing is required before installation"
+          fi
+          rm -rf ipa-check
+
       - name: Package dSYM and checksums
         working-directory: ${{ env.APP_DIR }}/build
         run: |
@@ -149,7 +177,7 @@ jobs:
           fi
           shasum -a 256 \
             "TikFlow-unsigned-${BUILD_NUMBER}.ipa" \
-            "Runner-unsigned-${BUILD_NUMBER}.xcarchive.zip" \
+            "Runner-debug-${BUILD_NUMBER}.xcarchive.zip" \
             "TikFlow-dSYM-${BUILD_NUMBER}.zip" \
             > "SHA256SUMS-${BUILD_NUMBER}.txt"
           cat "SHA256SUMS-${BUILD_NUMBER}.txt"
@@ -158,6 +186,7 @@ jobs:
         working-directory: ${{ env.APP_DIR }}/build
         run: |
           set -euo pipefail
+          IPA_SHA256="$(shasum -a 256 "TikFlow-unsigned-${BUILD_NUMBER}.ipa" | cut -d ' ' -f1)"
           {
             echo "## TikFlow iOS v${APP_VERSION}+${BUILD_NUMBER} (unsigned IPA)"
             echo
@@ -165,6 +194,7 @@ jobs:
             echo "- Commit: \`${GITHUB_SHA}\`"
             echo "- Triggered by: @${GITHUB_ACTOR}"
             echo "- Signing: **none**. The IPA is unsigned and must be re-signed locally."
+            echo "- SHA-256 (IPA): \`${IPA_SHA256}\`"
             echo
             echo "### Changes"
             previous="$(git describe --tags --abbrev=0 2>/dev/null || true)"
@@ -178,13 +208,14 @@ jobs:
             echo "The published backend currently exposes HTTP only. Release builds require"
             echo "\`--dart-define=TIKFLOW_ALLOW_INSECURE_HTTP=true\` to talk to it; the app"
             echo "shows a persistent insecure-transport warning. Do not use for production"
-            echo "credentials until HTTPS is available."
+            echo "credentials until HTTPS is available. dSYM and xcarchive are retained only"
+            echo "as private Actions artifacts for debugging, never as public release assets."
           } > release-notes.md
 
-      - name: Upload artifacts
+      - name: Upload debug artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: tikflow-ios-unsigned-${{ github.run_number }}
+          name: tikflow-ios-build-${{ github.run_number }}
           path: |
             apps/tikflow/build/*.ipa
             apps/tikflow/build/*.xcarchive.zip
@@ -194,17 +225,29 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Create GitHub Release
+      - name: Refuse to overwrite an existing release
         if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          TAG="v${APP_VERSION}+${BUILD_NUMBER}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists; refusing to overwrite it"
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::Tag $TAG already exists; refusing to overwrite it"
+            exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create GitHub Release
+        if: success() && github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.APP_VERSION }}+${{ github.run_number }}
           name: TikFlow v${{ env.APP_VERSION }}+${{ github.run_number }} (unsigned)
           body_path: apps/tikflow/build/release-notes.md
-          fail_on_unmatched_files: false
+          fail_on_unmatched_files: true
           files: |
-            apps/tikflow/build/*.ipa
-            apps/tikflow/build/*.xcarchive.zip
-            apps/tikflow/build/*.dSYM.zip
-            apps/tikflow/build/SHA256SUMS-*.txt
-            apps/tikflow/build/release-notes.md
+            apps/tikflow/build/TikFlow-unsigned-${{ github.run_number }}.ipa

@@ -1,264 +1,128 @@
 # TikFlow
 
-Private iOS VPN client for internal accounts. See [apps/tikflow/README.md](apps/tikflow/README.md)
-for build instructions, [docs/BUILD_AND_SIGNING.md](docs/BUILD_AND_SIGNING.md) for signing,
-and [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for verification status.
+TikFlow là một client VPN iOS dùng cho **tài khoản nội bộ**, được xây dựng từ plugin `flutter_vless` (Xray/V2Ray) và kết nối tới backend điều khiển TikTunnel. Mục tiêu của dự án là cung cấp một ứng dụng iOS tối giản: đăng nhập bằng tài khoản nội bộ, đăng ký thiết bị, nhận cấu hình VLESS do backend cấp và thiết lập đường hầm VPN thông qua Network Extension — không có đăng ký công khai, không nhập cấu hình thủ công.
 
----
+Trạng thái phát hành hiện tại: **v1.0.0+1**, IPA chưa ký (`unsigned`). Xem chi tiết tại phần [Tải xuống](#tải-xuống).
 
-Upstream project documentation and license notices are preserved below.
+## Tính năng
 
----
+Tính năng được phân loại theo mức độ kiểm chứng thực tế. Không có tính năng nào dưới đây được coi là đã xác minh trên iPhone thật nếu chưa được nêu rõ.
 
-![flutter_vless — Xray/V2Ray VPN plugin for Flutter](https://raw.githubusercontent.com/XIIIFOX/flutter_vless/main/doc/assets/flutter-vless-hero.png)
+| Tính năng | Trạng thái kiểm chứng |
+|---|---|
+| Kết nối VPN (full tunnel) | Đã triển khai trong source: `VlessEngine`, `VpnManager`, `PacketTunnelProvider` (`apps/tikflow/ios/XrayTunnel`). **Chưa chạy trên thiết bị thật** trong môi trường này. |
+| Network Extension / Packet Tunnel | Có trong source và có trong IPA (`Payload/Runner.app/PlugIns/XrayTunnel.appex`, bundle id `com.tikflow.app.XrayTunnel`, `com.apple.networkextension.packet-tunnel`). |
+| Tích hợp backend | `ApiClient` gọi đầy đủ các endpoint đã ghi nhận: `/api/tikfl/login`, `/api/auth/refresh|me|logout`, `/api/vpn/config|status|metrics`, `/api/friend/live|me`, `/api/net/ping|download|upload`, `/api/friend/devices/register`. Hợp đồng chưa xác thực đã được kiểm tra trực tiếp (`/health`, `/api`, các phản hồi 401). Luồng đã xác thực **chưa kiểm tra** vì không có tài khoản nội bộ. |
+| VLESS URI → cấu hình Xray | Chuyển đổi được unit test (`vpn_configuration_service_test.dart`); UUID chỉ lấy từ backend, không sinh tại client. |
+| Thống kê kết nối | `TunnelMetricsService` lấy số liệu thật từ backend (`live`, `metrics`, `status`, `ping`) và độ trễ đường hầm; giá trị lỗi được giữ nguyên, **không bịa**. Chưa có ảnh chụp phiên có tài khoản thật để đối chiếu. |
+| TLS cho API điều khiển | **Chưa triển khai.** Backend hiện chỉ phục vụ HTTP. `Info.plist` chỉ có ngoại lệ ATS giới hạn cho `vn-hn.cldcode.host`; bản release từ chối HTTP trừ khi build với `--dart-define=TIKFLOW_ALLOW_INSECURE_HTTP=true`, và giao diện hiển thị cảnh báo thường trực. Không có certificate pinning. |
+| WebSocket / WSS | **Chưa triển khai trong TikFlow.** Ứng dụng chỉ dùng REST qua `http`. Endpoint `/health` của backend báo `web_enabled: true`, nhưng điều đó không có nghĩa là client đã dùng WSS. |
+| Quản lý phiên | Token lưu trong iOS Keychain; refresh một lần khi gặp 401; không lưu mật khẩu; từ chối vai trò không phải `friend`. Đã có unit test. |
+| App Intents / Controls | `VlessControls.appex` có trong IPA, nhưng extension này yêu cầu iOS 18.0 trong khi ứng dụng khai báo tối thiểu iOS 15.0. |
 
-# flutter_vless — Xray/V2Ray VPN plugin for Flutter
-[![Pub Publisher](https://img.shields.io/pub/publisher/flutter_vless)](https://pub.dev/publishers/tfox.dev/packages)
-[![Pub Version](https://img.shields.io/pub/v/flutter_vless.svg)](https://pub.dev/packages/flutter_vless)
+Những nội dung **không** được quảng cáo là đã hoàn thiện: kết nối VPN trên thiết bị thật, luồng đăng nhập/refresh/logout với tài khoản thật, số liệu metrics có xác thực, TLS/WSS cho kênh điều khiển, và khả năng cài đặt trực tiếp của IPA chưa ký.
 
-Build cross-platform VPN and proxy apps for Android, iOS, macOS and Windows with VLESS Reality/XHTTP, VMess, Trojan, Shadowsocks, SOCKS5 and Hysteria2. Import share links, subscriptions, raw Xray JSON, Clash YAML, sing-box JSON and WireGuard profiles.
+## Cài đặt
 
-`flutter_vless` provides a compact Dart API for parsing share links and subscriptions, importing raw Xray JSON, Clash YAML, and sing-box JSON, generating Xray configurations, and running proxy-only or VPN/tunnel modes through native platform backends. WireGuard profiles are supported through Clash YAML and sing-box JSON imports.
+### Yêu cầu
 
-The package is open source and free to use. Platform-specific setup may be required for VPN/tunnel mode. See the [documentation](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/README.md), [platform guides](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/platform/README.md), and [compatibility matrix](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/compatibility.md).
+- iPhone chạy iOS **15.0 trở lên** theo `MinimumOSVersion` trong IPA. Riêng `VlessControls.appex` khai báo iOS **18.0**; trên iOS 15–17 extension này có thể không khả dụng. Con số này mới chỉ được kiểm tra tĩnh từ `Info.plist`, chưa thử trên thiết bị.
+- Tài khoản `friend` do backend cấp. Ứng dụng không có đăng ký công khai hay chế độ khách.
+- Để cài IPA: một Apple Developer team có quyền **Packet Tunnel Provider**, chứng chỉ và provisioning profile cho `com.tikflow.app`, `com.tikflow.app.XrayTunnel` và `com.tikflow.app.VlessControls`. IPA phát hành **chưa ký**, vì vậy không cài được trên iPhone chưa jailbreak nếu không tự ký lại.
 
+### Cài IPA
 
-## Official Package
+1. Tải `TikFlow-unsigned-1.ipa` từ [GitHub Releases](https://github.com/osw000943-afk/tikflow/releases/latest) hoặc dùng bản trong `releases/`.
+2. Tự ký lại IPA bằng chứng chỉ của bạn theo hướng dẫn trong [`docs/BUILD_AND_SIGNING.md`](docs/BUILD_AND_SIGNING.md) (ký framework/extension trước, sau đó ký app với entitlements tương ứng), hoặc mở `Payload/Runner.app` trong Xcode và archive/export lại với team của bạn.
+3. Cài bản đã ký bằng Xcode, AltStore/Sideloadly hoặc dịch vụ phân phối nội bộ của bạn.
+4. Vào **Settings → General → VPN & Device Management**, tin tưởng chứng chỉ/developer profile.
+5. Mở TikFlow, đăng nhập bằng tài khoản nội bộ. Khi hệ thống hỏi quyền VPN, chọn **Allow** — địa chỉ VPN chỉ được tạo sau khi người dùng đồng ý.
+6. Nhấn Connect. Trạng thái "Connected" chỉ được bắn từ sự kiện packet tunnel của hệ thống, không phải từ lúc nhấn nút.
 
-`flutter_vless` is developed and maintained by 13FOX Studio / tfox.dev.
+### Xử lý lỗi cơ bản
 
-- Official package: [pub.dev/packages/flutter_vless](https://pub.dev/packages/flutter_vless)
-- Official publisher: [pub.dev/publishers/tfox.dev](https://pub.dev/publishers/tfox.dev)
-- Official repository: [github.com/XIIIFOX/flutter_vless](https://github.com/XIIIFOX/flutter_vless)
-- Website: [tfox.dev/flutter-vless](https://tfox.dev/flutter-vless/)
-- Listed in the official Xray-core README under Xray Wrapper: [XTLS/Xray-core](https://github.com/XTLS/Xray-core#others-that-support-vless-xtls-reality-xudp-plux)
+- **Không cài được / lỗi "Unverified App"**: IPA chưa ký hoặc profile không khớp bundle id/entitlements. Ký lại với đúng 3 bundle id ở trên.
+- **Không thấy quyền VPN**: kiểm tra lại provisioning profile có entitlement `packet-tunnel-provider`, xóa và cài lại ứng dụng để hệ thống hỏi lại quyền.
+- **401 / "account_unavailable" / "account_unavailable"**: tài khoản phải có vai trò `friend` và chưa bị khóa/revoke; token hết hạn được refresh một lần tự động.
+- **Cảnh báo "API chưa dùng HTTPS"**: đúng với trạng thái backend hiện tại. Không dùng tài khoản thật cho mục đích production cho đến khi có reverse proxy TLS.
+- **Không có số liệu**: metrics chỉ có khi có phiên `friend` hợp lệ và tunnel đang chạy; ứng dụng giữ giá trị cũ thay vì hiển thị số giả.
+- **Extension VPN Controls không xuất hiện**: thiết bị cần iOS 18.0 trở lên.
 
-Redistributions and derived packages must preserve the copyright and MIT
-license notices required by the license. See [NOTICE](https://github.com/XIIIFOX/flutter_vless/blob/main/NOTICE) and
-[TRADEMARKS.md](https://github.com/XIIIFOX/flutter_vless/blob/main/TRADEMARKS.md).
+## Tải xuống
 
-## Contact & Services
+- GitHub Releases: <https://github.com/osw000943-afk/tikflow/releases/latest>
+- Phiên bản mới nhất đã kiểm tra: **v1.0.0+1** (build `1`, commit `36446b9`), tạo bởi workflow `ios-release.yml` trên `macos-15`.
+- Bản lưu trong repository: `releases/TikFlow-unsigned-1.ipa`.
+- Changelog: [CHANGELOG.md](CHANGELOG.md) (lịch sử upstream `flutter_vless`) và `git log` cho các thay đổi riêng của TikFlow. Release v1.0.0+1 là bản phát hành TikFlow đầu tiên (xem release notes trên GitHub).
+- SHA-256 của IPA chính thức:
 
-Have a question for 13FOX Studio, need help integrating `flutter_vless`, or want
-to discuss a custom Flutter app? Reach us on [Telegram](https://t.me/fast_mano)
-or at [13fox.comp@gmail.com](mailto:13fox.comp@gmail.com).
+  ```
+  f674f49da4fd5b05e65a5093fa67c590c7cb01746b9fe2197b2637c83284ee21  TikFlow-unsigned-1.ipa
+  ```
 
-## At A Glance
+- Kiểm tra: `shasum -a 256 TikFlow-unsigned-1.ipa` (macOS) hoặc `sha256sum TikFlow-unsigned-1.ipa` (Linux).
 
-| Platform | VPN tunnel | Proxy only | Key setup requirements |
-| :--- | :---: | :---: | :--- |
-| **[Android](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/platform/android.md)** | ✅ | ✅ | Uses `VpnService`; supports per-app bypass through `blockedApps`. |
-| **[iOS](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/platform/ios.md)** | ✅ | ✅ | Requires Network Extension, App Group, and a signed physical device for tunnel testing. |
-| **[macOS](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/platform/macos.md)** | ✅ | ✅ | Requires a Packet Tunnel extension, App Group, and application signing. |
-| **[Windows](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/platform/windows.md)** | ✅ | ✅ | Requires local runtime/helper files; tunnel mode requires administrator privileges. |
+Cấu trúc IPA đã được kiểm tra: file ZIP không lỗi, chứa `Payload/Runner.app`, bundle id `com.tikflow.app`, version `1.0.0` (build `1`), `MinimumOSVersion 15.0`, kiến trúc `arm64` cho `Runner` và `XrayTunnel`, kèm `XrayTunnel.appex` và `VlessControls.appex`. **IPA không có chữ ký và không có provisioning profile**, nên chưa thể cài trực tiếp; phải tự ký lại. GitHub Release chỉ đính kèm IPA; dSYM/xcarchive/checksum được giữ riêng trong artifact của GitHub Actions.
 
+## Build từ source
 
-| Protocol/profile |  Clash YAML | sing-box JSON | Raw Xray JSON |
-|---|---:|---:|---:|
-| VLESS Reality/XHTTP | ✅ | ✅ | ✅ |
-| VMess | ✅ | ✅ | ✅ |
-| Trojan | ✅ | ✅ | ✅ |
-| Shadowsocks | ✅ | ✅ | ✅ |
-| Hysteria2 | ✅ | ✅ | ✅ |
-| WireGuard | ✅ | ✅ | ✅ |
+### Yêu cầu
 
-## Key Capabilities
+- macOS với Xcode 16 trở lên, CocoaPods.
+- Flutter 3.50.1 / Dart 3.14 theo `FLUTTER_VERSION` trong workflow.
+- Apple Developer team và provisioning profile có Packet Tunnel Provider nếu build để cài thiết bị thật.
 
-- Android 16KB page size support for modern builds.
-- Swift Package Manager support for iOS and macOS integration.
-- Android device and emulator runtime binaries delivered through the main Maven runtime AAR.
-- Share-link, subscription, raw JSON, Clash YAML, and sing-box import paths.
-- Proxy-only mode and VPN/tunnel mode.
-- Connection status, traffic counters and delay measurements.
-- Full-profile VPN routing with caller DNS and IPv4/IPv6 payload support.
-- Immutable Xray profiles, typed routing and balancers, and exact JSON edits for Core fields.
-- Typed [notification, quick access, reconnect, protection and diagnostics options](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/options-and-system-controls.md).
-
-## Recommended Reading
-
-1. New user setup: [Getting Started](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/getting-started.md)
-2. Platform setup: [Platform Guides](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/platform/README.md)
-3. Public API contract: [API Contract](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/api.md)
-4. Practical scenarios: [Examples](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/examples.md)
-5. Config formats and advanced editing: [Configuration Guide](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/configuration.md)
-6. Compatibility and limits: [Compatibility](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/compatibility.md)
-7. Security and runtime boundaries: [Security](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/security.md)
-8. If something fails: [Troubleshooting](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/troubleshooting.md)
-
-## Try The Example First
-
-The example app is the quickest way to verify platform setup before copying the
-plugin into your own project.
-
-If you downloaded a source archive, rename the top-level folder to
-`flutter_vless` before running the bundled example. Flutter's SwiftPM
-integration derives the root plugin package identity from the path dependency
-directory name.
+### Các bước
 
 ```bash
-cd example
+cd apps/tikflow
 flutter pub get
-flutter run -d android
-# Or select your iOS device or Windows target.
+flutter analyze --no-fatal-infos
+flutter test
+flutter build ios --config-only --no-codesign \
+  --build-name=1.0.0 --build-number=<BUILD_NUMBER>
+cd ios
+pod install --repo-update
+xcodebuild -resolvePackageDependencies \
+  -workspace Runner.xcworkspace -scheme Runner \
+  -skipPackageUpdates -skipPackagePluginValidation \
+  -skipPackageSignatureValidation
 ```
 
-iOS needs a signed real device for VPN mode, macOS needs the generated SwiftPM
-metadata prepared for macOS 13.0 plus a valid Apple Team on `Runner` and
-`XrayTunnel`, and Windows needs `example/windows/xray/xray.exe`.
+Đóng gói IPA như workflow (`CODE_SIGNING_ALLOWED=NO`, copy `Runner.app` vào `Payload/`, nén thành `.ipa`). Chi tiết signing và tự ký lại: [`docs/BUILD_AND_SIGNING.md`](docs/BUILD_AND_SIGNING.md).
 
-For iOS or macOS, prepare SwiftPM metadata on macOS with
-`../tool/prepare_apple_swiftpm.sh`. For macOS, open
-`example/macos/Runner.xcworkspace`, select your Apple Team on both macOS targets
-if signing is not already valid, then run:
+Cấu hình quan trọng: bundle id `com.tikflow.app` / `com.tikflow.app.XrayTunnel` / `com.tikflow.app.VlessControls`, App Group `group.com.tikflow.app`, entitlements trong `apps/tikflow/ios/**/*.entitlements`. Backend mặc định `http://vn-hn.cldcode.host:23952`, có thể đổi lúc build bằng `--dart-define=TIKFLOW_API_BASE_URL=https://...`. Không đưa chứng chỉ, private key hay khóa API vào repository.
 
-```bash
-flutter run -d macos
-```
+### GitHub Actions
 
-If Xcode is already open after running the prepare script, close it and reopen
-the workspace.
+[`.github/workflows/ios-release.yml`](.github/workflows/ios-release.yml) chạy trên `macos-15` khi push vào `main`/`tikflow`, khi mở PR hoặc khi chạy thủ công. Workflow:
 
-## Installation
+1. Cài Flutter, `flutter pub get`, `flutter analyze`, `flutter test`, kiểm tra cấu hình rebrand/entitlements.
+2. Tạo cấu hình iOS, resolve SwiftPM, `pod install`.
+3. `xcodebuild archive` không ký, đóng gói `TikFlow-unsigned-<build>.ipa`.
+4. Kiểm tra IPA (ZIP, Info.plist, bundle id, phiên bản, kiến trúc arm64, trạng thái chữ ký) **trước khi** phát hành.
+5. Lưu IPA, xcarchive, dSYM, checksum và release notes vào artifact riêng của Actions để debug (30 ngày).
+6. Từ chối phát hành nếu tag `v1.0.0+<build>` đã tồn tại (không ghi đè release cũ), sau đó tạo release mới và **chỉ đính kèm file IPA**.
 
-Add the dependency to `pubspec.yaml`:
+Kết quả kiểm chứng: run `46163835592` (`2026-11-28`) hoàn thành `success`, tạo release `v1.0.0+1`.
 
-```yaml
-dependencies:
-  flutter_vless: ^1.1.8
-```
+## Bảo mật
 
-Then run `flutter pub get`.
+- Không có API key, private key, chứng chỉ, provisioning profile hay credential nào được lưu trong repository. Token được lưu trong iOS Keychain qua `flutter_secure_storage`, không dùng `UserDefaults`; mật khẩu, UUID, access/refresh token không bị ghi log.
+- Refresh token dùng một lần theo cơ chế xoay vòng của backend; vai trò không phải `friend` bị từ chối trước khi chạy VPN; readiness và đăng ký thiết bị được kiểm tra trước khi mở tunnel.
+- Giới hạn còn tồn tại:
+  - Kênh điều khiển đang dùng **HTTP**: credentials/token/UUID đi qua kết nối không mã hóa. Cần reverse proxy TLS trước khi dùng production. Không có certificate pinning.
+  - IPA phát hành **chưa ký**: tự ký bằng chứng chỉ của bạn; không coi bản này là bản cài đặt production.
+  - **Chưa kiểm tra trên iPhone thật**: full tunnel, Wi-Fi/cellular, IPv4/IPv6, DNS, reconnect, traffic counter chưa được xác minh bằng thiết bị có tài khoản thật.
+  - Backend chỉ xác minh được hợp đồng chưa xác thực; luồng đăng nhập/metrics thật bị chặn do không có tài khoản nội bộ.
+  - Không nên dùng tài khoản thật với bản HTTP này; báo cáo lỗi bảo mật qua issue riêng thay vì công khai token.
 
-From your Flutter app, prepare the platform and connection mode you need:
+## Attribution & License
 
-```bash
-dart run flutter_vless:setup --platform macos --proxy
-dart run flutter_vless:doctor --platform macos --proxy
-```
+TikFlow là sản phẩm dẫn xuất, **không phải sản phẩm chính thức**, không được 13FOX Studio / tfox.dev bảo trợ, tài trợ hay chứng nhận. Dự án kế thừa source, Network Extension, runtime Xray và toàn bộ thông báo bản quyền/giấy phép của upstream **`flutter_vless`** của 13FOX Studio / tfox.dev:
 
-For VPN mode or setup on Android, iOS, and Windows, see the
-[project setup guide](doc/project-setup.md).
+- Upstream: <https://github.com/XIIIFOX/flutter_vless> · <https://pub.dev/packages/flutter_vless>
+- Giấy phép: [LICENSE](LICENSE) (MIT). Giữ nguyên [NOTICE](NOTICE), [TRADEMARKS.md](TRADEMARKS.md), [AUTHORS](AUTHORS), [TIKFLOW_NOTICE.md](TIKFLOW_NOTICE.md) và license của từng dependency.
+- Xray-core và các thành phần third_party giữ nguyên thông báo bản quyền riêng trong `third_party/` và `doc/release/`.
 
-## Quick Start
-
-Follow the [flutter_vless 1.1.8 online guide](https://tfox.dev/flutter-vless/docs/)
-to run the bundled example in VPN or proxy-only mode on Android, iOS, macOS, or
-Windows.
-
-```dart
-import 'package:flutter/foundation.dart';
-import 'package:flutter_vless/flutter_vless.dart';
-
-final flutterVless = FlutterVless(
-  onStatusChanged: (status) {
-    debugPrint(
-      'status=${status.state} connection=${status.connectionState.name} '
-      'duration=${status.duration}s',
-    );
-  },
-);
-
-Future<void> connect(String shareLink) async {
-  final parsed = FlutterVless.parse(shareLink);
-  final config = parsed.getFullConfiguration();
-
-  await flutterVless.initializeVless(
-    providerBundleIdentifier: 'com.example.myapp',
-    groupIdentifier: 'group.com.example.myapp',
-  );
-
-  if (await flutterVless.requestPermission()) {
-    await flutterVless.startVless(
-      remark: parsed.remark,
-      config: config,
-    );
-  }
-}
-```
-
-For proxy-only mode, set `proxyOnly: true` in `startVless()` and skip the VPN permission step on the paths that do not require a tunnel.
-
-`startVless()` and `getServerDelay()` validate that the provided config is a
-well-formed Xray JSON object before the native layer sees it.
-
-Got your first connection working with `flutter_vless`? Give it a
-[like on pub.dev](https://pub.dev/packages/flutter_vless) or a
-[star on GitHub](https://github.com/XIIIFOX/flutter_vless) to help other Flutter
-developers discover the package.
-
-## Supported Inputs
-
-`FlutterVless.parse()` and `FlutterVless.parseMany()` support:
-
-- `vmess://`
-- `vless://`
-- `trojan://`
-- `ss://`
-- `socks://`
-- `hysteria2://`
-- `hy2://`
-- raw Xray JSON
-- base64 subscription payloads
-- Clash YAML
-- sing-box JSON
-
-Clash YAML and sing-box JSON imports also cover supported Xray profile objects
-such as WireGuard and Hysteria2.
-
-Use `parse()` for a single share link or a raw config, and `parseMany()` when you want to keep every supported profile from a subscription payload.
-
-## Advanced Usage
-
-Use `XrayProfile.build()` to compose proxy nodes, balancers and ordered
-routing rules. Use `XrayProfile.fromJson()` to import a full JSON or JSONC
-profile, and `edit()` to create an independent copy. `CorePath` and the draft's
-`setRaw()` and `removeRaw()` methods edit Xray fields by exact JSON path.
-Pass `profile.toCoreJson()` to `startVless()`.
-See the [profile contract](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/xray-profile-api-design.md)
-and [profile examples](https://github.com/XIIIFOX/flutter_vless/blob/main/example/xray_profile/README.md).
-
-Read the [configuration guide](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/configuration.md)
-for how native startup prepares the resulting profile.
-
-## Example App
-
-The bundled app demonstrates clipboard import, routing edits, proxy-only mode,
-VPN mode and status tracking. Its balancer entry point accepts multiple share
-links or an HTTPS subscription and uses the same connection controls.
-
-- [Run the Example app](https://github.com/XIIIFOX/flutter_vless/blob/main/example/README.md)
-- [Run the balancer Example](https://github.com/XIIIFOX/flutter_vless/blob/main/example/xray_profile/README.md#run-the-balancer-in-example)
-
-## Platform Setup
-
-- [Android](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/platform/android.md)
-- [iOS](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/platform/ios.md)
-- [macOS](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/platform/macos.md)
-- [Windows](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/platform/windows.md)
-
-## Package Docs
-
-- [Docs index](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/README.md)
-- [Getting Started](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/getting-started.md)
-- [API Contract](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/api.md)
-- [Examples](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/examples.md)
-- [Configuration Guide](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/configuration.md)
-- [Compatibility](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/compatibility.md)
-- [Security](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/security.md)
-- [Architecture Notes](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/architecture.md)
-- [Troubleshooting](https://github.com/XIIIFOX/flutter_vless/blob/main/doc/troubleshooting.md)
-- [Release history](https://github.com/XIIIFOX/flutter_vless/blob/main/CHANGELOG.md)
-
-## Contributing
-
-Read [CONTRIBUTING.md](https://github.com/XIIIFOX/flutter_vless/blob/main/CONTRIBUTING.md) before opening a pull request.
-
-## Authorship And Trademarks
-
-`flutter_vless` is maintained by 13FOX Studio / tfox.dev. See
-[AUTHORS](https://github.com/XIIIFOX/flutter_vless/blob/main/AUTHORS), [NOTICE](https://github.com/XIIIFOX/flutter_vless/blob/main/NOTICE), and [TRADEMARKS.md](https://github.com/XIIIFOX/flutter_vless/blob/main/TRADEMARKS.md) for
-attribution and brand-use notes.
-
-## License
-
-[MIT License](https://github.com/XIIIFOX/flutter_vless/blob/main/LICENSE)
+Mọi redistribution phải giữ nguyên các thông báo bản quyền và giấy phép nêu trên.

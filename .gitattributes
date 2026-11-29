@@ -6,6 +6,7 @@ packages/flutter_vless_windows/** text=auto eol=lf
 
 *.a binary
 *.dat binary
+*.ipa binary
 *.so binary
 example/macos/Runner/xray/xray binary
 ios/XRay.xcframework/**/XRay binary
