@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart' as io_client;
 
 import '../core/app_config.dart';
 import '../core/tikflow_log.dart';
@@ -38,7 +39,7 @@ class ApiClient {
       ..badCertificateCallback =
           (X509Certificate cert, String host, int port) => true;
     TikFlowLog.api('WARNING: dev-only TLS certificate verification disabled');
-    return http.IOClient(client);
+    return io_client.IOClient(client);
   }
 
   final http.Client _httpClient;
